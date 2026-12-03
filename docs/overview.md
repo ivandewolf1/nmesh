@@ -1,6 +1,6 @@
 # Overview
 
-**ntmesh** is a header-only polygonal mesh. The position type is a template parameter, so the same calls build an `ntmesh<float>` or an `ntmesh<double>`. An optional `NTL_HD` prefix keeps the topology and numeric-attribute headers usable from CUDA. It is meant for geometry processing: triangles, quads, n-gons, and open polylines, with attributes and file IO kept in extra headers.
+**nmesh** is a header-only polygonal mesh. The position type is a template parameter, so the same calls build an `nmesh<float>` or an `nmesh<double>`. An optional `NTL_HD` prefix keeps the topology and numeric-attribute headers usable from CUDA. It is meant for geometry processing: triangles, quads, n-gons, and open polylines, with attributes and file IO kept in extra headers.
 
 ## Philosophy
 
@@ -12,13 +12,13 @@ The mesh has no destructor. Call `clear()` when you are done with it. A plain co
 
 | Header | Mesh type | Role |
 |--------|-----------|------|
-| [`ntmesh.h`](ntmesh.md) | `ntm::ntmesh<T>` | Points and the four prim lists |
-| [`ntmesh_attribs.h`](ntmesh_attribs.md) | `ntm::ntmesh<T, ntm::WithAttribs<T>>` | Numeric columns on points, vertices, prims, and the mesh |
-| [`ntmesh_strattr.h`](ntmesh_strattr.md) | `ntm::ntmesh<T, ntm::WithStrAttribs<T>>` | Those columns plus host-only strings |
-| [`ntmesh_file.h`](ntmesh_file.md) | any of the three | ASCII `.obj` and ASCII `.geo` |
-| [`ntmesh_bw_tets.h`](ntmesh_bw_tets.md) | `ntm::TetMesh<T>` | Bowyer–Watson tets of a point array |
+| [`nmesh.h`](nmesh.md) | `nm::nmesh<T>` | Points and the four prim lists |
+| [`nmesh_attribs.h`](nmesh_attribs.md) | `nm::nmesh<T, nm::WithAttribs<T>>` | Numeric columns on points, vertices, prims, and the mesh |
+| [`nmesh_strattr.h`](nmesh_strattr.md) | `nm::nmesh<T, nm::WithStrAttribs<T>>` | Those columns plus host-only strings |
+| [`nmesh_file.h`](nmesh_file.md) | any of the three | ASCII `.obj` and ASCII `.geo` |
+| [`nmesh_bw_tets.h`](nmesh_bw_tets.md) | `nm::TetMesh<T>` | Bowyer–Watson tets of a point array |
 
-`ntmesh.h` needs `nvec3.h` and `nmat4.h` from ntv on the include path. The attribute headers include the mesh header. A translation unit that only needs topology includes `ntmesh.h` and nothing else. `ntmesh_file.h` is host-only: do not include it from a `.cu`.
+`nmesh.h` needs `nvec3.h` and `nmat4.h` from ntv on the include path. The attribute headers include the mesh header. A translation unit that only needs topology includes `nmesh.h` and nothing else. `nmesh_file.h` is host-only: do not include it from a `.cu`.
 
 **CUDA:** before including, `#define NTL_HD __host__ __device__`. Left undefined, it is empty and the headers stay host-only. Accessors are marked with it. Allocation, `merge`, `trim`, `transform`, triangulation, and file IO stay on the host.
 
@@ -43,6 +43,7 @@ Arrays live in `Buf<T>`: a pointer, a count, and a capacity.
 | `clear()` | Frees the buffers. Call it once for a set of shared copies |
 | `copyMesh` | New buffers. The same policy copies column bytes and converts positions. `WithAttribs<Src>` onto `WithAttribs<Dst>` also converts each numeric component |
 | `copyTopo` | Points and the four prim lists only. The destination is cleared first, so its attributes are dropped |
+| `copyPoints` | Point values only, into the existing buffer. The counts must match, or the destination is left unchanged |
 | `copyNumeric` | Points, prim lists, and numeric columns. The string pool stays behind |
 
 `takeTopology` moves the point buffer and the six index buffers out of another mesh and leaves that mesh's buffers empty. `copyMesh` and `copyTopo` use it so the temporary owns the new allocations until the destination takes them. The attribute policy is copied separately.
@@ -51,7 +52,7 @@ Arrays live in `Buf<T>`: a pointer, a count, and a capacity.
 
 Clockwise, seen from the outside, is the front face.
 
-`newell` returns the raw front vector. Its length is twice the planar area of a planar polygon. The unit triangle `(0,0,0), (1,0,0), (0,1,0)` has `newell` and `faceNormal` `(0,0,-1)`. `totalVolume` is positive for that winding. A line returns a zero normal and adds nothing to area or volume.
+`areaNormal` returns the unnormalized front vector, computed with Newell's algorithm. Its length is twice the planar area of a planar polygon. The unit triangle `(0,0,0), (1,0,0), (0,1,0)` has `areaNormal` and `faceNormal` `(0,0,-1)`. `totalVolume` is positive for that winding. A line returns a zero normal and adds nothing to area or volume.
 
 ## What stays out
 

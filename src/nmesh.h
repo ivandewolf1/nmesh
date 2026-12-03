@@ -3,8 +3,8 @@
 // Ivan DeWolf
 //
 // Topology lives in this header, and the mesh is cuda-ready.
-// ntmesh_attribs.h adds numeric point, vertex, prim, and mesh attributes.
-// ntmesh_strattr.h adds host-only string attributes.
+// nmesh_attribs.h adds numeric point, vertex, prim, and mesh attributes.
+// nmesh_strattr.h adds host-only string attributes.
 // Include this header alone for a mesh of points, triangles, quads, n-gons, and lines.
 
 
@@ -18,8 +18,10 @@
 #  define NTL_HD
 #endif
 
-namespace ntm {
-
+namespace nm {
+// -------------------------------------------------------------------------------------------------
+// Buf class and methods.This needs to live in this header, but is only used by meshes that have attributes.
+// -------------------------------------------------------------------------------------------------
 // A buffer of POD values. Copies share the pointer. clear() frees it once.
 template <typename T>
 struct Buf {
@@ -32,7 +34,6 @@ struct Buf {
     NTL_HD int size() const { return count; }
 };
 
-// reserve space for a buffer by a given capacity
 template <typename T>
 void bufReserve(Buf<T>& b, int cap) {
     if (cap <= b.capacity) return;
@@ -42,7 +43,6 @@ void bufReserve(Buf<T>& b, int cap) {
     b.capacity = cap;
 }
 
-// fit a buffer to a given number of elements
 template <typename T>
 void bufFit(Buf<T>& b, int n) {
     if (n < 0) n = 0;
@@ -52,7 +52,6 @@ void bufFit(Buf<T>& b, int n) {
     b.count = n;
 }
 
-// free a buffer
 template <typename T>
 void bufFree(Buf<T>& b) {
     std::free(b.data);
@@ -61,7 +60,6 @@ void bufFree(Buf<T>& b) {
     b.capacity = 0;
 }
 
-// clone a buffer
 template <typename T>
 void bufClone(Buf<T>& dst, const Buf<T>& src) {
     bufFree(dst);
@@ -95,19 +93,18 @@ struct None {
     template <typename U>
     void attrTransform(const ntv::nmat4<U>&) {}
 };
-
 // -------------------------------------------------------------------------------------------------
-// The ntmesh class - this is the primary reason for this library.
+// The nmesh class - this is the primary reason for this library.
 // -------------------------------------------------------------------------------------------------
 // Points, corner indices, n-gon faces, triangle indices, quad indices.
-// A triangle or quad can live in its own packed list, or in the n-gon list.
+// Triangles live in triangleIndices. Quads live in quadIndices.
 // Packed lists have no offsets: triangle f is indices [f*3, f*3+3), quad f is [f*4, f*4+4).
 // N-gon f uses corners [ngonOffsets[f], ngonOffsets[f + 1]).
 // Line f is an open polyline using corners [lineOffsets[f], lineOffsets[f + 1]).
-// Attr is None, or a policy from ntmesh_attribs.h / ntmesh_strattr.h.
+// Attr is None, or a policy from nmesh_attribs.h / nmesh_strattr.h.
 // Vertex and prim attributes, when present, are ordered triangles, quads, n-gons, then lines.
 template <typename T, typename Attr = None>
-struct ntmesh : Attr {
+struct nmesh : Attr {
     Buf<ntv::nvec3<T>> points;
     Buf<int>           ngonIndices;
     Buf<int>           ngonOffsets;
@@ -115,6 +112,7 @@ struct ntmesh : Attr {
     Buf<int>           lineOffsets;
     Buf<int>           triangleIndices;
     Buf<int>           quadIndices;
+    
 
     NTL_HD int pointCount() const { return points.count; }
     NTL_HD int triangleCount() const { return triangleIndices.count / 3; }
@@ -122,9 +120,7 @@ struct ntmesh : Attr {
     NTL_HD int ngonCount() const { return ngonOffsets.count == 0 ? 0 : ngonOffsets.count - 1; }
     NTL_HD int lineCount() const { return lineOffsets.count == 0 ? 0 : lineOffsets.count - 1; }
     NTL_HD int primCount() const { return triangleCount() + quadCount() + ngonCount() + lineCount(); }
-    NTL_HD int vertexCount() const {
-        return triangleIndices.count + quadIndices.count + ngonIndices.count + lineIndices.count;
-    }
+    NTL_HD int vertexCount() const {return triangleIndices.count + quadIndices.count + ngonIndices.count + lineIndices.count;}
     NTL_HD int ngonVertexCount(int f) const { return ngonOffsets[f + 1] - ngonOffsets[f]; }
     NTL_HD int ngonVertex(int f, int k) const { return ngonIndices[ngonOffsets[f] + k]; }
     NTL_HD int lineVertexCount(int f) const { return lineOffsets[f + 1] - lineOffsets[f]; }
@@ -155,10 +151,9 @@ struct ntmesh : Attr {
         f -= nn;
         return lineVertex(f, k);
     }
-    // Axis-aligned box of the point buffer. With no points, mn and mx stay as they were.
     NTL_HD void bounds(ntv::nvec3<T>& mn, ntv::nvec3<T>& mx) const;
 
-    void takeTopology(ntmesh& src) {
+    void takeTopology(nmesh& src) {
         points = src.points; src.points = {};
         triangleIndices = src.triangleIndices; src.triangleIndices = {};
         quadIndices = src.quadIndices; src.quadIndices = {};
@@ -170,48 +165,26 @@ struct ntmesh : Attr {
 
     void reserve(int npoints, int nverts, int nprims);
     void trim(int npoints, int ntris, int nquads, int nngons, int nlines);
-    void merge(const ntmesh& src);
+    void merge(const nmesh& src);
     void clear();
     void print() const;
     int  addPoint(ntv::nvec3<T> p);
-    // A 2-corner prim goes in the line lists either way. With separate left on,
-    // a 3-corner prim goes in triangleIndices and a 4-corner prim in quadIndices.
-    // More than 4 corners go in the n-gon list. separate == false stores a
-    // 3-corner or 4-corner face there too.
-    void addFace(const int* cornerPoints, int n, bool separate = true);
+    void addFace(const int* cornerPoints, int n);
     void addLine(const int* points, int n);
-    // Quads and n-gons become triangles. Lines stay. Each new triangle keeps the
-    // source winding, and vertex and prim attributes are copied onto it.
-    // A fanned face still counts as success. False leaves the mesh unchanged.
     bool triangulate();
-    // N-gons become triangles. Quads, existing triangles, and lines stay.
-    // A fanned face still counts as success. False leaves the mesh unchanged.
     bool triangulateNgons();
-    // Flip the corner order of every closed face and every line. Vertex attributes move with their corners.
     void reverse();
-    // Drop points that no corner references and remap the index lists. Point attributes move with the survivors.
     void removeUnusedPoints();
-    // Sum of the face areas. Lines add nothing. Each face is the fan from its first corner.
-    NTL_HD T totalSurfaceArea() const; // nice-to-have
-    // Signed volume of the face fans. Positive for clockwise
-    // when seen from the outside. Meaningful when isClosed() is true.
-    NTL_HD T totalVolume() const; // nice-to-have
-    // Every face edge has one opposite partner. Lines are ignored. No faces means not closed.
-    int isClosed() const; // nice-to-have
-    // Raw Newell vector of a corner span, pointed along the front face normal.
-    // Its length is twice the planar area. Fewer than three corners returns zero.
-    NTL_HD ntv::nvec3<T> newell(const int* corners, int n) const;
-    // Unit front normal of prim f. A line, a degenerate face, and an out-of-range prim return zero.
+    NTL_HD T totalSurfaceArea() const;
+    NTL_HD T totalVolume() const;
+    int isClosed() const;
+    NTL_HD ntv::nvec3<T> areaNormal(const int* corners, int n) const;
     NTL_HD ntv::nvec3<T> faceNormal(int f) const;
-    // The point buffer and Position attributes take the full matrix. Normals take the
-    // inverse transpose of the linear 3x3 and are renormalized. Color, float,
-    // and int columns are left alone.
     void transform(const ntv::nmat4<T>& m);
 };
 
-// reserve space for a mesh
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::reserve(int npoints, int nverts, int nprims) {
+void nmesh<T, Attr>::reserve(int npoints, int nverts, int nprims) {
     bufReserve(points, npoints);
     bufReserve(triangleIndices, nverts);
     bufReserve(quadIndices, nverts);
@@ -222,9 +195,8 @@ void ntmesh<T, Attr>::reserve(int npoints, int nverts, int nprims) {
     this->attrReserve(npoints, nverts, nprims);
 }
 
-// trim a mesh to a given number of points, vertices, and prims
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::trim(int npoints, int ntris, int nquads, int nngons, int nlines) {
+void nmesh<T, Attr>::trim(int npoints, int ntris, int nquads, int nngons, int nlines) {
     if (npoints < 0) npoints = 0;
     if (ntris < 0) ntris = 0;
     if (nquads < 0) nquads = 0;
@@ -287,9 +259,8 @@ void ntmesh<T, Attr>::trim(int npoints, int ntris, int nquads, int nngons, int n
     this->attrFitDetail();
 }
 
-// merge another mesh into this one
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::merge(const ntmesh<T, Attr>& src) {
+void nmesh<T, Attr>::merge(const nmesh<T, Attr>& src) {
     int p0 = points.count;
     int triV = triangleIndices.count;
     int quadV = quadIndices.count;
@@ -368,9 +339,8 @@ void ntmesh<T, Attr>::merge(const ntmesh<T, Attr>& src) {
     }
 }
 
-// clear a mesh
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::clear() {
+void nmesh<T, Attr>::clear() {
     bufFree(points);
     bufFree(triangleIndices);
     bufFree(quadIndices);
@@ -381,9 +351,8 @@ void ntmesh<T, Attr>::clear() {
     this->attrClear();
 }
 
-// add a point to a mesh
 template <typename T, typename Attr>
-int ntmesh<T, Attr>::addPoint(ntv::nvec3<T> p) {
+int nmesh<T, Attr>::addPoint(ntv::nvec3<T> p) {
     int i = points.count;
     bufFit(points, i + 1);
     points[i] = p;
@@ -391,15 +360,14 @@ int ntmesh<T, Attr>::addPoint(ntv::nvec3<T> p) {
     return i;
 }
 
-// add a prim to a mesh
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::addFace(const int* cornerPoints, int n, bool separate) {
+void nmesh<T, Attr>::addFace(const int* cornerPoints, int n) {
     if (n < 0) n = 0;
     if (n == 2) {
         addLine(cornerPoints, n);
         return;
     }
-    if (separate && n == 3) {
+    if (n == 3) {
         this->attrInsertVerts(triangleIndices.count, 3);
         this->attrInsertPrims(triangleCount(), 1);
         int base = triangleIndices.count;
@@ -407,7 +375,7 @@ void ntmesh<T, Attr>::addFace(const int* cornerPoints, int n, bool separate) {
         for (int i = 0; i < 3; ++i) triangleIndices[base + i] = cornerPoints[i];
         return;
     }
-    if (separate && n == 4) {
+    if (n == 4) {
         this->attrInsertVerts(triangleIndices.count + quadIndices.count, 4);
         this->attrInsertPrims(triangleCount() + quadCount(), 1);
         int base = quadIndices.count;
@@ -431,9 +399,8 @@ void ntmesh<T, Attr>::addFace(const int* cornerPoints, int n, bool separate) {
     }
 }
 
-// Axis-aligned box of the points. An empty buffer leaves mn and mx unchanged.
 template <typename T, typename Attr>
-NTL_HD void ntmesh<T, Attr>::bounds(ntv::nvec3<T>& mn, ntv::nvec3<T>& mx) const {
+NTL_HD void nmesh<T, Attr>::bounds(ntv::nvec3<T>& mn, ntv::nvec3<T>& mx) const {
     if (points.count <= 0 || !points.data) return;
     mn = points[0];
     mx = points[0];
@@ -445,16 +412,14 @@ NTL_HD void ntmesh<T, Attr>::bounds(ntv::nvec3<T>& mn, ntv::nvec3<T>& mx) const 
     }
 }
 
-// transform positions in place, then let the attribute policy update its columns
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::transform(const ntv::nmat4<T>& m) {
+void nmesh<T, Attr>::transform(const ntv::nmat4<T>& m) {
     for (int i = 0; i < points.count; ++i) points[i] = m * points[i];
     this->attrTransform(m);
 }
 
-// add an open polyline. Corners are appended after polygon corners.
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::addLine(const int* points, int n) {
+void nmesh<T, Attr>::addLine(const int* points, int n) {
     if (n < 0) n = 0;
     this->attrInsertVerts(vertexCount(), n);
     this->attrInsertPrims(primCount(), 1);
@@ -473,7 +438,7 @@ void ntmesh<T, Attr>::addLine(const int* points, int n) {
 }
 
 template <typename T, typename Attr>
-NTL_HD ntv::nvec3<T> ntmesh<T, Attr>::newell(const int* corners, int n) const {
+NTL_HD ntv::nvec3<T> nmesh<T, Attr>::areaNormal(const int* corners, int n) const {
     ntv::nvec3<T> sum(T(0), T(0), T(0));
     if (!points.data || !corners || n < 3 || points.count <= 0) return sum;
     for (int i = 0; i < n; ++i) {
@@ -490,7 +455,7 @@ NTL_HD ntv::nvec3<T> ntmesh<T, Attr>::newell(const int* corners, int n) const {
 }
 
 template <typename T, typename Attr>
-NTL_HD ntv::nvec3<T> ntmesh<T, Attr>::faceNormal(int f) const {
+NTL_HD ntv::nvec3<T> nmesh<T, Attr>::faceNormal(int f) const {
     ntv::nvec3<T> zero(T(0), T(0), T(0));
     if (f < 0) return zero;
     const int* idx = nullptr;
@@ -513,7 +478,7 @@ NTL_HD ntv::nvec3<T> ntmesh<T, Attr>::faceNormal(int f) const {
             n = ngonVertexCount(f);
         }
     }
-    ntv::nvec3<T> nrm = newell(idx, n);
+    ntv::nvec3<T> nrm = areaNormal(idx, n);
     nrm.normalize();
     return nrm;
 }
@@ -560,7 +525,7 @@ void fanRemaining(const int* poly, const int* srcV, const int* ring, int m, int 
 // Ear-clip one simple polygon into n-2 triangles. A degenerate or self-crossing
 // face falls back to a fan. dst arrays must hold n-2 triangles.
 template <typename T, typename Attr>
-void clipFace(const ntmesh<T, Attr>& mesh, const int* poly, const int* srcV, int n, int srcPrim,
+void clipFace(const nmesh<T, Attr>& mesh, const int* poly, const int* srcV, int n, int srcPrim,
               int* dstPts, int* dstSrcV, int* dstSrcP, int& written) {
     if (n < 3) return;
     double* u = static_cast<double*>(std::malloc(sizeof(double) * (size_t)n));
@@ -597,7 +562,7 @@ void clipFace(const ntmesh<T, Attr>& mesh, const int* poly, const int* srcV, int
         zs[i] = z;
         ring[i] = i;
     }
-    ntv::nvec3<T> nrm = mesh.newell(poly, n);
+    ntv::nvec3<T> nrm = mesh.areaNormal(poly, n);
     double nx = (double)nrm[0];
     double ny = (double)nrm[1];
     double nz = (double)nrm[2];
@@ -675,9 +640,8 @@ void clipFace(const ntmesh<T, Attr>& mesh, const int* poly, const int* srcV, int
 
 } // namespace earclip
 
-// Replace quads and n-gons with triangles. Existing triangles stay first.
 template <typename T, typename Attr>
-bool ntmesh<T, Attr>::triangulate() {
+bool nmesh<T, Attr>::triangulate() {
     int nq = quadCount();
     int nn = ngonCount();
     if (nq == 0 && nn == 0) return true;
@@ -764,9 +728,8 @@ bool ntmesh<T, Attr>::triangulate() {
     return true;
 }
 
-// Replace n-gons with triangles. Quads, existing triangles, and lines stay.
 template <typename T, typename Attr>
-bool ntmesh<T, Attr>::triangulateNgons() {
+bool nmesh<T, Attr>::triangulateNgons() {
     int nn = ngonCount();
     if (nn == 0) return true;
 
@@ -842,9 +805,8 @@ bool ntmesh<T, Attr>::triangulateNgons() {
     return true;
 }
 
-// Flip corner order. Vertex attributes for those corners swap with them.
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::reverse() {
+void nmesh<T, Attr>::reverse() {
     auto span = [this](int* idx, int vertAt, int n) {
         if (!idx || n < 2) return;
         for (int i = 0; i < n / 2; ++i) {
@@ -873,9 +835,8 @@ void ntmesh<T, Attr>::reverse() {
     }
 }
 
-// Drop points that no triangle, quad, n-gon, or line corner references.
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::removeUnusedPoints() {
+void nmesh<T, Attr>::removeUnusedPoints() {
     int n = points.count;
     if (n <= 0) return;
     int* map = static_cast<int*>(std::malloc(sizeof(int) * (size_t)n));
@@ -942,7 +903,7 @@ NTL_HD void addPolygonFan(const ntv::nvec3<T>* pts, int npts, const int* idx, in
 }
 
 template <typename T, typename Attr>
-NTL_HD void fanMeasures(const ntmesh<T, Attr>& mesh, T& area, T& volume) {
+NTL_HD void fanMeasures(const nmesh<T, Attr>& mesh, T& area, T& volume) {
     area = T(0);
     volume = T(0);
     if (!mesh.points.data) return;
@@ -957,7 +918,7 @@ NTL_HD void fanMeasures(const ntmesh<T, Attr>& mesh, T& area, T& volume) {
 }
 
 template <typename T, typename Attr>
-NTL_HD T ntmesh<T, Attr>::totalSurfaceArea() const {
+NTL_HD T nmesh<T, Attr>::totalSurfaceArea() const {
     T area = T(0);
     T volume = T(0);
     fanMeasures(*this, area, volume);
@@ -965,7 +926,7 @@ NTL_HD T ntmesh<T, Attr>::totalSurfaceArea() const {
 }
 
 template <typename T, typename Attr>
-NTL_HD T ntmesh<T, Attr>::totalVolume() const {
+NTL_HD T nmesh<T, Attr>::totalVolume() const {
     T area = T(0);
     T volume = T(0);
     fanMeasures(*this, area, volume);
@@ -973,7 +934,7 @@ NTL_HD T ntmesh<T, Attr>::totalVolume() const {
 }
 
 template <typename T, typename Attr>
-int ntmesh<T, Attr>::isClosed() const {
+int nmesh<T, Attr>::isClosed() const {
     int nedges = triangleIndices.count + quadIndices.count + ngonIndices.count;
     if (nedges <= 0) return 0;
     struct Edge { int a, b; };
@@ -1022,10 +983,9 @@ int ntmesh<T, Attr>::isClosed() const {
     return closed;
 }
 
-// print a mesh. Uses printf, cannot print from GPU, but the header is CUDA safe.
 template <typename T, typename Attr>
-void ntmesh<T, Attr>::print() const {
-    std::printf("ntmesh points %d vertices %d prims %d tris %d quads %d ngons %d lines %d\n",
+void nmesh<T, Attr>::print() const {
+    std::printf("nmesh points %d vertices %d prims %d tris %d quads %d ngons %d lines %d\n",
                 pointCount(), vertexCount(), primCount(), triangleCount(), quadCount(), ngonCount(), lineCount());
     this->attrPrint();
     for (int f = 0; f < primCount(); ++f) {
@@ -1036,11 +996,9 @@ void ntmesh<T, Attr>::print() const {
     }
 }
 
-// Deep copy of one policy. Points convert from Src to Dst.
-// Indices are copied into new buffers. The policy clones its own attributes.
 template <typename Dst, typename Src, typename Attr>
-void copyMesh(ntmesh<Dst, Attr>& dst, const ntmesh<Src, Attr>& src) {
-    ntmesh<Dst, Attr> out;
+void copyMesh(nmesh<Dst, Attr>& dst, const nmesh<Src, Attr>& src) {
+    nmesh<Dst, Attr> out;
     bufFit(out.points, src.pointCount());
     for (int i = 0; i < src.pointCount(); ++i) {
         const ntv::nvec3<Src>& p = src.points[i];
@@ -1060,10 +1018,9 @@ void copyMesh(ntmesh<Dst, Attr>& dst, const ntmesh<Src, Attr>& src) {
     static_cast<Attr&>(out) = Attr{};
 }
 
-// Copy points and topology into dst. dst is cleared first, so its attributes are dropped.
 template <typename Dst, typename Src, typename AD, typename AS>
-void copyTopo(ntmesh<Dst, AD>& dst, const ntmesh<Src, AS>& src) {
-    ntmesh<Dst, AD> out;
+void copyTopo(nmesh<Dst, AD>& dst, const nmesh<Src, AS>& src) {
+    nmesh<Dst, AD> out;
     bufFit(out.points, src.pointCount());
     for (int i = 0; i < src.pointCount(); ++i) {
         const ntv::nvec3<Src>& p = src.points[i];
@@ -1080,4 +1037,18 @@ void copyTopo(ntmesh<Dst, AD>& dst, const ntmesh<Src, AS>& src) {
     dst.takeTopology(out);
 }
 
-} // namespace ntm
+// Copy point values into dst's existing buffer. Counts must match. A null buffer
+// with a nonzero count, or unequal counts, leaves dst unchanged and returns false.
+// Columns, index lists, and pointN are not touched. The index lists are not compared.
+template <typename T, typename AD, typename AS>
+bool copyPoints(nmesh<T, AD>& dst, const nmesh<T, AS>& src) {
+    if (dst.pointCount() != src.pointCount()) return false;
+    int n = dst.pointCount();
+    if (n == 0) return true;
+    if (!dst.points.data || !src.points.data) return false;
+    if (dst.points.data != src.points.data)
+        std::memcpy(dst.points.data, src.points.data, sizeof(ntv::nvec3<T>) * (size_t)n);
+    return true;
+}
+
+} // namespace nm

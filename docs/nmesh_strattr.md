@@ -1,17 +1,17 @@
 # String attributes
 
-Host-only string columns on top of the numeric ones. Header: [`src/ntmesh_strattr.h`](../src/ntmesh_strattr.h).
+Host-only string columns on top of the numeric ones. Header: [`src/nmesh_strattr.h`](../src/nmesh_strattr.h).
 
 ```cpp
-#include "ntmesh_strattr.h"
+#include "nmesh_strattr.h"
 
-ntm::ntmesh<float, ntm::WithStrAttribs<float>> mesh;
+nm::nmesh<float, nm::WithStrAttribs<float>> mesh;
 mesh.addPoint(ntv::nvec3<float>(0, 0, 0));
 mesh.setString(*mesh.addPointString("mat"), 0, "oak");
 const char* s = mesh.getString(*mesh.findPointString("mat"), 0);
 ```
 
-Includes [attributes](ntmesh_attribs.md). This mesh is not trivially copyable, and it is not the object you upload. Dump a device mesh out of it with `copyTopo` or `copyNumeric`.
+Includes [attributes](nmesh_attribs.md). This mesh is not trivially copyable, and it is not the object you upload. Dump a device mesh out of it with `copyTopo` or `copyNumeric`.
 
 ---
 
@@ -55,7 +55,7 @@ Topology edits keep the string columns aligned the same way they keep numeric co
 `clear()` frees the numeric columns, the string columns, and the pool.
 
 ```cpp
-ntm::StringAttribute* name = mesh.addFaceString("name");
+nm::StringAttribute* name = mesh.addFaceString("name");
 mesh.setString(*name, 0, "wing");
 mesh.setString(*name, 1, "wing");   // second element, same pool entry
 ```
@@ -68,14 +68,14 @@ Both helpers allocate new buffers. Freeing the string mesh does not free the dum
 
 | API | Destination | What is copied |
 |-----|-------------|----------------|
-| `copyTopo(dst, src)` | `ntmesh<Dst, None>` or `ntmesh<Dst, WithAttribs<Dst>>` | Points and the four prim lists. Attributes on `dst` are dropped |
-| `copyNumeric(dst, src)` | `ntmesh<Dst, WithAttribs<Dst>>` | Those, plus the numeric columns. The pool stays behind. Numeric columns convert when the scalars differ |
+| `copyTopo(dst, src)` | `nmesh<Dst, None>` or `nmesh<Dst, WithAttribs<Dst>>` | Points and the four prim lists. Attributes on `dst` are dropped |
+| `copyNumeric(dst, src)` | `nmesh<Dst, WithAttribs<Dst>>` | Those, plus the numeric columns. The pool stays behind. Numeric columns convert when the scalars differ |
 | `copyMesh(dst, src)` | same policy, or `WithStrAttribs<Src>` onto `WithStrAttribs<Dst>` | Full deep copy, including the pool. Numeric columns convert when the scalars differ |
 
 Point components convert from `Src` to `Dst`. `Int` columns are copied as `int`.
 
 ```cpp
-ntm::ntmesh<float, ntm::WithAttribs<float>> gpu;
-ntm::copyNumeric(gpu, mesh);
+nm::nmesh<float, nm::WithAttribs<float>> gpu;
+nm::copyNumeric(gpu, mesh);
 mesh.clear();
 ```

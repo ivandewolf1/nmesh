@@ -1,4 +1,4 @@
-// ASCII .obj and .geo for ntmesh.
+// ASCII .obj and .geo for nmesh.
 // Host only. Include this from a host translation unit, not from a .cu file.
 // .geo is Houdini's text JSON geometry. Binary .bgeo and .bgeo.sc are not read here.
 // The geometry schema is implemented from the published layout, not from SideFX sources.
@@ -6,7 +6,7 @@
 // and is currently the most complex code in the library.
 
 #pragma once
-#include "ntmesh_strattr.h"
+#include "nmesh_strattr.h"
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace ntm {
+namespace nm {
 
 template <typename T, typename Attr>
 struct IoTraits {
@@ -393,7 +393,7 @@ inline void addExplicit(std::vector<PrimRec>& prims, const std::vector<int>& ind
 }
 
 template <typename Mesh>
-void addRecorded(Mesh& mesh, const PrimRec& rec, std::vector<int>& vertMap, std::vector<int>& primMap, bool separate) {
+void addRecorded(Mesh& mesh, const PrimRec& rec, std::vector<int>& vertMap, std::vector<int>& primMap) {
     int n = (int)rec.pts.size();
     int triC = mesh.triangleCount(), quadC = mesh.quadCount(), ngonC = mesh.ngonCount(), lineC = mesh.lineCount();
     int triV = mesh.triangleIndices.count, quadV = mesh.quadIndices.count;
@@ -405,16 +405,16 @@ void addRecorded(Mesh& mesh, const PrimRec& rec, std::vector<int>& vertMap, std:
         mesh.addLine(pts, n);
         meshPrim = triC + quadC + ngonC + lineC;
         base = triV + quadV + ngonV + lineV;
-    } else if (separate && n == 3) {
-        mesh.addFace(pts, 3, true);
+    } else if (n == 3) {
+        mesh.addFace(pts, 3);
         meshPrim = triC;
         base = triC * 3;
-    } else if (separate && n == 4) {
-        mesh.addFace(pts, 4, true);
+    } else if (n == 4) {
+        mesh.addFace(pts, 4);
         meshPrim = triC + quadC;
         base = triV + quadC * 4;
     } else {
-        mesh.addFace(pts, n, false);
+        mesh.addFace(pts, n);
         meshPrim = triC + quadC + ngonC;
         base = triV + quadV + ngonV;
     }
@@ -426,21 +426,15 @@ void addRecorded(Mesh& mesh, const PrimRec& rec, std::vector<int>& vertMap, std:
 }
 
 template <typename Mesh>
-void addBuckets(Mesh& mesh, const std::vector<PrimRec>& prims, std::vector<int>& vertMap, std::vector<int>& primMap,
-                bool separate) {
-    if (separate) {
-        for (const PrimRec& rec : prims)
-            if (rec.closed && rec.pts.size() == 3) addRecorded(mesh, rec, vertMap, primMap, true);
-        for (const PrimRec& rec : prims)
-            if (rec.closed && rec.pts.size() == 4) addRecorded(mesh, rec, vertMap, primMap, true);
-        for (const PrimRec& rec : prims)
-            if (rec.closed && rec.pts.size() > 4) addRecorded(mesh, rec, vertMap, primMap, true);
-    } else {
-        for (const PrimRec& rec : prims)
-            if (rec.closed && rec.pts.size() >= 3) addRecorded(mesh, rec, vertMap, primMap, false);
-    }
+void addBuckets(Mesh& mesh, const std::vector<PrimRec>& prims, std::vector<int>& vertMap, std::vector<int>& primMap) {
     for (const PrimRec& rec : prims)
-        if (!rec.closed || rec.pts.size() < 3) addRecorded(mesh, rec, vertMap, primMap, separate);
+        if (rec.closed && rec.pts.size() == 3) addRecorded(mesh, rec, vertMap, primMap);
+    for (const PrimRec& rec : prims)
+        if (rec.closed && rec.pts.size() == 4) addRecorded(mesh, rec, vertMap, primMap);
+    for (const PrimRec& rec : prims)
+        if (rec.closed && rec.pts.size() > 4) addRecorded(mesh, rec, vertMap, primMap);
+    for (const PrimRec& rec : prims)
+        if (!rec.closed || rec.pts.size() < 3) addRecorded(mesh, rec, vertMap, primMap);
 }
 
 inline int mapIndex(const std::vector<int>& map, int i) {
@@ -512,7 +506,7 @@ inline std::vector<double> flattenNumbers(const JVal& packed, int tupleSize, int
 }
 
 template <typename T, typename Attr>
-int meshVertIndex(const ntmesh<T, Attr>& mesh, int f, int k) {
+int meshVertIndex(const nmesh<T, Attr>& mesh, int f, int k) {
     int nt = mesh.triangleCount();
     if (f < nt) return f * 3 + k;
     f -= nt;
@@ -638,7 +632,7 @@ inline void appendStrings(JVal& list, const StringSet& set, const std::vector<st
 }
 
 template <typename T, typename Attr>
-JVal positionColumn(const ntmesh<T, Attr>& mesh) {
+JVal positionColumn(const nmesh<T, Attr>& mesh) {
     std::vector<double> values((size_t)mesh.pointCount() * 3);
     for (int i = 0; i < mesh.pointCount(); ++i) {
         values[(size_t)i * 3 + 0] = (double)mesh.points[i][0];
@@ -736,7 +730,7 @@ struct GeoOut {
 };
 
 template <typename T, typename Attr>
-void readPoints(ntmesh<T, Attr>& mesh, const JVal& packed, int tupleSize, int soa) {
+void readPoints(nmesh<T, Attr>& mesh, const JVal& packed, int tupleSize, int soa) {
     int w = tupleSize < 1 ? 1 : tupleSize;
     std::vector<double> flat = flattenNumbers(packed, w, soa);
     int n = (int)flat.size() / w;
@@ -751,7 +745,7 @@ void readPoints(ntmesh<T, Attr>& mesh, const JVal& packed, int tupleSize, int so
 } // namespace io
 
 template <typename T, typename Attr>
-void loadAttribList(ntmesh<T, Attr>& mesh, const io::JVal* list, io::Domain domain,
+void loadAttribList(nmesh<T, Attr>& mesh, const io::JVal* list, io::Domain domain,
                     const std::vector<int>& vertMap, const std::vector<int>& primMap) {
     if (!list || list->kind != io::JKind::Arr) return;
     for (const io::JVal& item : list->arr) {
@@ -843,7 +837,7 @@ inline void skipCounts(const io::JVal& rle, int& filePrim, int& fileVert, int st
 }
 
 template <typename T, typename Attr>
-int readGeo(ntmesh<T, Attr>& mesh, const char* path, bool separate = true) {
+int readGeo(nmesh<T, Attr>& mesh, const char* path) {
     mesh.clear();
     std::string text;
     if (!io::loadText(path, text)) return 0;
@@ -941,7 +935,7 @@ int readGeo(ntmesh<T, Attr>& mesh, const char* path, bool separate = true) {
 
     std::vector<int> vertMap((size_t)fileVert, -1);
     std::vector<int> primMap((size_t)filePrim, -1);
-    io::addBuckets(mesh, prims, vertMap, primMap, separate);
+    io::addBuckets(mesh, prims, vertMap, primMap);
     if (attributes) {
         loadAttribList(mesh, io::jget(*attributes, "pointattributes"), io::Domain::Point, vertMap, primMap);
         loadAttribList(mesh, io::jget(*attributes, "vertexattributes"), io::Domain::Vertex, vertMap, primMap);
@@ -952,7 +946,7 @@ int readGeo(ntmesh<T, Attr>& mesh, const char* path, bool separate = true) {
 }
 
 template <typename T, typename Attr>
-int writeGeo(const ntmesh<T, Attr>& mesh, const char* path) {
+int writeGeo(const nmesh<T, Attr>& mesh, const char* path) {
     FILE* fp = std::fopen(path, "wb");
     if (!fp) return 0;
     io::GeoOut out(fp);
@@ -1032,7 +1026,7 @@ int writeGeo(const ntmesh<T, Attr>& mesh, const char* path) {
     out.addInt(mesh.vertexCount());
     out.raw(",\n\t\"primitivecount\",");
     out.addInt(mesh.primCount());
-    out.raw(",\n\t\"info\",{\n\t\t\"software\":\"ntmesh\"");
+    out.raw(",\n\t\"info\",{\n\t\t\"software\":\"nmesh\"");
     if (mesh.pointCount() > 0) {
         T xmin = mesh.points[0][0], xmax = xmin;
         T ymin = mesh.points[0][1], ymax = ymin;
@@ -1234,7 +1228,7 @@ inline int parseObjCorner(const char*& p, int nV, int nVt, int nVn, int& v, int&
 }
 
 template <typename T, typename Attr>
-int readObj(ntmesh<T, Attr>& mesh, const char* path, bool separate = true) {
+int readObj(nmesh<T, Attr>& mesh, const char* path) {
     mesh.clear();
     std::string text;
     if (!io::loadText(path, text)) return 0;
@@ -1300,7 +1294,7 @@ int readObj(ntmesh<T, Attr>& mesh, const char* path, bool separate = true) {
     }
     std::vector<int> vertMap((size_t)fileVert, -1);
     std::vector<int> primMap((size_t)filePrim, -1);
-    io::addBuckets(mesh, recs, vertMap, primMap, separate);
+    io::addBuckets(mesh, recs, vertMap, primMap);
 
     if constexpr (IoTraits<T, Attr>::numeric) {
         int anyN = 0;
@@ -1368,7 +1362,7 @@ int readObj(ntmesh<T, Attr>& mesh, const char* path, bool separate = true) {
 }
 
 template <typename T, typename Attr>
-int writeObj(const ntmesh<T, Attr>& mesh, const char* path) {
+int writeObj(const nmesh<T, Attr>& mesh, const char* path) {
     FILE* fp = std::fopen(path, "wb");
     if (!fp) return 0;
     for (int i = 0; i < mesh.pointCount(); ++i) {
@@ -1441,19 +1435,19 @@ int writeObj(const ntmesh<T, Attr>& mesh, const char* path) {
 }
 
 template <typename T, typename Attr>
-int readFile(ntmesh<T, Attr>& mesh, const char* path, bool separate = true) {
+int readFile(nmesh<T, Attr>& mesh, const char* path) {
     const char* ext = io::extensionOf(path);
-    if (io::eqIc(ext, ".obj")) return readObj(mesh, path, separate);
-    if (io::eqIc(ext, ".geo")) return readGeo(mesh, path, separate);
+    if (io::eqIc(ext, ".obj")) return readObj(mesh, path);
+    if (io::eqIc(ext, ".geo")) return readGeo(mesh, path);
     return 0;
 }
 
 template <typename T, typename Attr>
-int writeFile(const ntmesh<T, Attr>& mesh, const char* path) {
+int writeFile(const nmesh<T, Attr>& mesh, const char* path) {
     const char* ext = io::extensionOf(path);
     if (io::eqIc(ext, ".obj")) return writeObj(mesh, path);
     if (io::eqIc(ext, ".geo")) return writeGeo(mesh, path);
     return 0;
 }
 
-} // namespace ntm
+} // namespace nm

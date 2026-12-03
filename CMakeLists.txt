@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(ntmesh LANGUAGES CXX)
+project(nmesh LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,7 +41,7 @@ function(nt_mesh_target name)
   target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
 endfunction()
 
-nt_mesh_target(ntmesh_tests test/main.C test/test_ntmesh.C)
+nt_mesh_target(nmesh_tests test/main.C test/test_nmesh.C)
 nt_mesh_target(bunny_grid samples/grid/src/main.C)
 target_compile_definitions(bunny_grid PRIVATE
   BUNNY_GEO="${MIXED_BUNNY}"

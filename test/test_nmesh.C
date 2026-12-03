@@ -3,32 +3,32 @@
 #include <iostream>
 #include <type_traits>
 #include "tests.h"
-#include "ntmesh_file.h"
-#include "ntmesh_bw_tets.h"
+#include "nmesh_file.h"
+#include "nmesh_bw_tets.h"
 #include <cmath>
 
-using ntm::Type;
-using Attribute = ntm::Attribute<float>;
-using ntm::ntmesh;
-using ntm::readFile;
-using ntm::writeFile;
+using nm::Type;
+using Attribute = nm::Attribute<float>;
+using nm::nmesh;
+using nm::readFile;
+using nm::writeFile;
 using ntv::nvec3;
 
-using AMesh = ntm::ntmesh<float, ntm::WithAttribs<float>>;
-using SMesh = ntm::ntmesh<float, ntm::WithStrAttribs<float>>;
+using AMesh = nm::nmesh<float, nm::WithAttribs<float>>;
+using SMesh = nm::nmesh<float, nm::WithStrAttribs<float>>;
 
 void
-ntmeshTest()
+nmeshTest()
 {
   const int fails_before = g_fails;
-  std::cout << "*************** test ntmesh *********************\n";
-  static_assert(std::is_trivially_copyable<ntmesh<float>>::value, "plain mesh copies as bytes");
+  std::cout << "*************** test nmesh *********************\n";
+  static_assert(std::is_trivially_copyable<nmesh<float>>::value, "plain mesh copies as bytes");
   static_assert(std::is_trivially_copyable<AMesh>::value, "numeric mesh copies as bytes");
   static_assert(!std::is_trivially_copyable<SMesh>::value, "string mesh stays on the host");
 
   // empty mesh, topology only
   {
-    ntmesh<float> m;
+    nmesh<float> m;
     expect_true(m.pointCount() == 0, "empty point count");
     expect_true(m.vertexCount() == 0, "empty vertex count");
     expect_true(m.primCount() == 0, "empty face count");
@@ -116,6 +116,104 @@ ntmeshTest()
     expect_true(m.findVertexAttrib("uv") == nullptr, "missing vertex attrib");
 
     m.clear();
+
+    AMesh src;
+    int a = src.addPoint(nvec3<float>(0, 0, 0));
+    int b = src.addPoint(nvec3<float>(1, 0, 0));
+    int c = src.addPoint(nvec3<float>(0, 1, 0));
+    int face[] = {a, b, c};
+    src.addFace(face, 3);
+    Attribute* srcN = src.addPointAttrib("N", Type::Normal, 3);
+    srcN->floatAt(1)[0] = 1.f;
+    srcN->floatAt(1)[1] = 2.f;
+    srcN->floatAt(1)[2] = 3.f;
+    src.addPointAttrib("Cd", Type::Color, 3)->floatAt(0)[0] = 0.25f;
+    src.addVertexAttrib("uv", Type::Float, 2)->floatAt(1)[0] = 0.5f;
+    src.addFaceAttrib("id", Type::Int, 1)->intAt(0)[0] = 7;
+    src.addMeshAttrib("piece", Type::Int, 1)->intAt(0)[0] = 4;
+
+    AMesh dst;
+    nm::copyTopo(dst, src);
+    expect_true(dst.pointN == 0, "topo dump clears the point counter");
+    expect_true(nm::copyPointAttrib(dst, src, "N"), "copy point normal");
+    expect_true(dst.pointN == dst.pointCount(), "copy fits the point counter");
+    expect_true(dst.pointAttribs.count == 1, "copy leaves the other point columns");
+    expect_true(dst.findPointAttrib("Cd") == nullptr, "color stays behind");
+    expect_true(dst.findPointAttrib("N")->data != srcN->data, "copied normal allocates");
+    expect_true(dst.findPointAttrib("N")->floatAt(1)[0] == 1.f &&
+                    dst.findPointAttrib("N")->floatAt(1)[1] == 2.f &&
+                    dst.findPointAttrib("N")->floatAt(1)[2] == 3.f,
+                "copied normal values");
+    expect_true(srcN->floatAt(1)[0] == 1.f, "source normal unchanged");
+    dst.findPointAttrib("N")->floatAt(1)[0] = 9.f;
+    expect_true(nm::copyPointAttrib(dst, src, "N"), "overwrite a matching normal");
+    expect_true(dst.findPointAttrib("N")->floatAt(1)[0] == 1.f, "overwrite restores the source");
+    expect_true(nm::copyPointAttrib(dst, dst, "N"), "copy onto itself");
+    expect_true(dst.findPointAttrib("N")->floatAt(1)[0] == 1.f, "self copy keeps the value");
+
+    expect_true(!nm::copyPointAttrib(dst, src, "missing"), "missing column copies nothing");
+    expect_true(!nm::copyPointAttrib(dst, src, nullptr), "null name copies nothing");
+    expect_true(dst.pointAttribs.count == 1, "failed copy adds no column");
+
+    AMesh other;
+    other.addPoint(nvec3<float>(2, 0, 0));
+    int otherPoints = other.pointN;
+    expect_true(!nm::copyPointAttrib(other, src, "N"), "different point count copies nothing");
+    expect_true(other.findPointAttrib("N") == nullptr, "count mismatch adds nothing");
+    expect_true(other.pointN == otherPoints, "count mismatch leaves the counter");
+
+    int saved = srcN->count;
+    srcN->count = 1;
+    expect_true(!nm::copyPointAttrib(dst, src, "N"), "short column copies nothing");
+    expect_true(dst.findPointAttrib("N")->floatAt(1)[0] == 1.f, "short column leaves the old value");
+    srcN->count = saved;
+
+    dst.findPointAttrib("N")->kind = Type::Float;
+    expect_true(!nm::copyPointAttrib(dst, src, "N"), "kind mismatch copies nothing");
+    expect_true(dst.findPointAttrib("N")->kind == Type::Float, "kind mismatch keeps the column");
+    expect_true(dst.findPointAttrib("N")->floatAt(1)[0] == 1.f, "kind mismatch keeps the value");
+    dst.findPointAttrib("N")->kind = Type::Normal;
+
+    expect_true(nm::copyVertexAttrib(dst, src, "uv"), "copy vertex uv");
+    expect_true(dst.findVertexAttrib("uv")->floatAt(1)[0] == 0.5f, "copied uv");
+    expect_true(dst.vertN == dst.vertexCount(), "copy fits the vertex counter");
+    expect_true(nm::copyFaceAttrib(dst, src, "id"), "copy face id");
+    expect_true(dst.findFaceAttrib("id")->intAt(0)[0] == 7, "copied face id");
+    expect_true(dst.primN == dst.primCount(), "copy fits the prim counter");
+    expect_true(nm::copyMeshAttrib(dst, src, "piece"), "copy mesh piece");
+    expect_true(dst.findMeshAttrib("piece")->intAt(0)[0] == 4, "copied mesh piece");
+
+    nmesh<float> gpuP;
+    nm::copyTopo(gpuP, src);
+    gpuP.points[0] = nvec3<float>(4, 5, 6);
+    expect_true(nm::copyPoints(src, gpuP), "copy points back");
+    expect_true(src.points[0][0] == 4.f && src.points[0][1] == 5.f && src.points[0][2] == 6.f,
+                "point values came back");
+    expect_true(src.findPointAttrib("Cd")->floatAt(0)[0] == 0.25f, "copy points leaves color");
+    expect_true(src.primVertex(0, 1) == b, "copy points leaves the corners");
+    expect_true(src.pointN == src.pointCount(), "copy points leaves the point counter");
+    expect_true(nm::copyPoints(src, src), "copy points onto itself");
+    expect_true(src.points[0][0] == 4.f, "self copy keeps the point");
+
+    AMesh shorter;
+    shorter.addPoint(nvec3<float>(0, 0, 0));
+    nvec3<float> kept = shorter.points[0];
+    expect_true(!nm::copyPoints(shorter, src), "different point count copies no points");
+    expect_true(shorter.points[0][0] == kept[0] && shorter.points[0][1] == kept[1] &&
+                    shorter.points[0][2] == kept[2],
+                "count mismatch leaves the points");
+
+    AMesh emptyA;
+    AMesh emptyB;
+    expect_true(nm::copyPoints(emptyA, emptyB), "empty point copy succeeds");
+
+    src.clear();
+    dst.clear();
+    other.clear();
+    gpuP.clear();
+    shorter.clear();
+    emptyA.clear();
+    emptyB.clear();
     expect_true(m.points.data == nullptr, "clear points");
     expect_true(m.triangleIndices.data == nullptr, "clear triangles");
     expect_true(m.quadIndices.data == nullptr, "clear quads");
@@ -205,7 +303,7 @@ ntmeshTest()
 
   // double mesh uses the same calls
   {
-    ntmesh<double> m;
+    nmesh<double> m;
     int p0 = m.addPoint(nvec3<double>(0, 0, 0));
     int p1 = m.addPoint(nvec3<double>(1, 0, 0));
     int p2 = m.addPoint(nvec3<double>(0, 1, 0));
@@ -213,8 +311,8 @@ ntmeshTest()
     m.addFace(tri, 3);
     expect_true(m.primVertex(0, 1) == p1, "double face corner");
     expect_vec(m.points[p2], nvec3<double>(0, 1, 0), 1e-12, "double point");
-    ntmesh<float> narrowed;
-    ntm::copyMesh(narrowed, m);
+    nmesh<float> narrowed;
+    nm::copyMesh(narrowed, m);
     expect_true(narrowed.pointCount() == 3, "plain copy point count");
     expect_true(narrowed.primVertex(0, 1) == p1, "plain copy corner");
     expect_vec(narrowed.points[p2], nvec3<float>(0, 1, 0), 1e-6f, "plain narrowed point");
@@ -224,7 +322,7 @@ ntmeshTest()
 
   // double CPU mesh copied into a float mesh
   {
-    ntmesh<double, ntm::WithAttribs<double>> cpu;
+    nmesh<double, nm::WithAttribs<double>> cpu;
     int p0 = cpu.addPoint(nvec3<double>(0.5, 1.5, 2.5));
     int p1 = cpu.addPoint(nvec3<double>(1, 0, 0));
     int p2 = cpu.addPoint(nvec3<double>(0, 1, 0));
@@ -237,7 +335,7 @@ ntmeshTest()
 
     AMesh gpu;
     gpu.addPoint(nvec3<float>(9, 9, 9));
-    ntm::copyMesh(gpu, cpu);
+    nm::copyMesh(gpu, cpu);
     expect_true(gpu.pointCount() == 3, "copied point count");
     expect_true(gpu.primCount() == 1, "copied face count");
     expect_true(gpu.primVertex(0, 2) == p2, "copied corner");
@@ -253,11 +351,11 @@ ntmeshTest()
     expect_true(cpu.findPointAttrib("N")->floatAt(1)[0] == 1.f, "source normal unchanged");
 
     AMesh again;
-    ntm::copyMesh(again, gpu);
+    nm::copyMesh(again, gpu);
     expect_true(again.points.data != gpu.points.data, "same-type copy allocates");
     expect_vec(again.points[0], nvec3<float>(0.f, 1.5f, 2.5f), 1e-6f, "same-type point");
 
-    ntm::copyMesh(gpu, gpu);
+    nm::copyMesh(gpu, gpu);
     expect_true(gpu.pointCount() == 3, "self copy keeps points");
     expect_true(gpu.findPointAttrib("N")->floatAt(1)[0] == 0.f, "self copy keeps normal");
 
@@ -271,7 +369,7 @@ ntmeshTest()
     int n64 = 0;
     for (char* s = buf; (s = std::strstr(s, "fpreal64")) != nullptr; s += 8) ++n64;
     expect_true(n64 == 4, "double columns stored as fpreal64");
-    ntmesh<double, ntm::WithAttribs<double>> dblBack;
+    nmesh<double, nm::WithAttribs<double>> dblBack;
     expect_true(readFile(dblBack, dblPath) == 1, "read double geo");
     expect_true(dblBack.findPointAttrib("N")->floatAt(1)[0] == 1.0, "double geo normal");
     dblBack.clear();
@@ -282,32 +380,32 @@ ntmeshTest()
     cpu.clear();
   }
 
-  // triangles and quads can be packed, or stored with the n-gons
+  // a triangle, a quad, and an n-gon share one mesh
   {
     AMesh m;
     int p0 = m.addPoint(nvec3<float>(0, 0, 0));
     int p1 = m.addPoint(nvec3<float>(1, 0, 0));
     int p2 = m.addPoint(nvec3<float>(0, 1, 0));
     int p3 = m.addPoint(nvec3<float>(1, 1, 0));
-    int asNgon[] = {p0, p1, p2};
     int packed[] = {p0, p2, p3};
     int quad[] = {p0, p1, p3, p2};
-    m.addFace(asNgon, 3, false);
+    int pent[] = {p0, p1, p2, p3, p0};
     m.addFace(packed, 3);
     m.addFace(quad, 4);
-    expect_true(m.triangleCount() == 1, "optional packed triangle");
-    expect_true(m.quadCount() == 1, "optional packed quad");
-    expect_true(m.ngonCount() == 1, "triangle kept as ngon");
+    m.addFace(pent, 5);
+    expect_true(m.triangleCount() == 1, "packed triangle");
+    expect_true(m.quadCount() == 1, "packed quad");
+    expect_true(m.ngonCount() == 1, "five-corner n-gon");
     expect_true(m.primCount() == 3, "packed and ngon faces");
-    expect_true(m.vertexCount() == 10, "3 + 3 + 4 corners");
-    expect_true(m.ngonVertex(0, 2) == p2, "ngon triangle corner");
-    expect_true(m.triangleVertex(0, 2) == p3, "separate triangle corner");
-    expect_true(m.quadVertex(0, 3) == p2, "separate quad corner");
+    expect_true(m.vertexCount() == 12, "3 + 4 + 5 corners");
+    expect_true(m.ngonVertex(0, 2) == p2, "ngon corner");
+    expect_true(m.triangleVertex(0, 2) == p3, "triangle corner");
+    expect_true(m.quadVertex(0, 3) == p2, "quad corner");
     expect_true(m.primVertex(0, 2) == p3, "face order is tris, quads, ngons");
     expect_true(m.primVertex(2, 2) == p2, "ngon is the last face");
 
     Attribute* id = m.addVertexAttrib("id", Type::Int, 1);
-    expect_true(id->count == 10, "vertex attrib covers every list");
+    expect_true(id->count == 12, "vertex attrib covers every list");
     id->intAt(2)[0] = 7;
     expect_true(id->intAt(2)[0] == 7, "triangle corner id");
     Attribute* Cd = m.addFaceAttrib("Cd", Type::Color, 3);
@@ -336,12 +434,12 @@ ntmeshTest()
     expect_true(m.pointCount() == 4, "trim points");
     expect_true(m.triangleVertex(0, 2) == p3, "trimmed triangle intact");
     expect_true(m.ngonVertex(0, 2) == p2, "trimmed ngon intact");
-    expect_true(m.findVertexAttrib("id")->count == 6, "trim drops quad corners");
+    expect_true(m.findVertexAttrib("id")->count == 8, "trim drops quad corners");
     expect_true(m.findVertexAttrib("id")->intAt(2)[0] == 7, "trim keeps triangle id");
     expect_true(m.findFaceAttrib("Cd")->count == 2, "trim face attribs");
 
     AMesh copied;
-    ntm::copyMesh(copied, m);
+    nm::copyMesh(copied, m);
     expect_true(copied.triangleCount() == 1 && copied.ngonCount() == 1, "copy keeps both lists");
     expect_true(copied.triangleIndices.data != m.triangleIndices.data, "copy allocates triangle indices");
     expect_true(copied.triangleVertex(0, 2) == p3, "copied packed corner");
@@ -409,7 +507,7 @@ ntmeshTest()
     expect_true(m.findFaceAttrib("width")->floatAt(1)[0] == 0.5f, "trim keeps first line width");
 
     AMesh copied;
-    ntm::copyMesh(copied, m);
+    nm::copyMesh(copied, m);
     expect_true(copied.lineCount() == 1, "copy keeps lines");
     expect_true(copied.lineIndices.data != m.lineIndices.data, "copy allocates line indices");
     expect_true(copied.lineVertex(0, 0) == p0 && copied.lineVertex(0, 1) == p1, "copied line corners");
@@ -420,9 +518,9 @@ ntmeshTest()
     expect_true(m.lineIndices.data == nullptr && m.lineOffsets.data == nullptr, "clear lines");
   }
 
-  // a two-corner face is a line, including when separate is off
+  // a two-corner face is a line
   {
-    ntmesh<float> m;
+    nmesh<float> m;
     int p0 = m.addPoint(nvec3<float>(0, 0, 0));
     int p1 = m.addPoint(nvec3<float>(1, 0, 0));
     int p2 = m.addPoint(nvec3<float>(1, 1, 0));
@@ -431,13 +529,13 @@ ntmeshTest()
     int tri[] = {p0, p1, p2};
     m.addFace(tri, 3);
     m.addFace(edge, 2);
-    m.addFace(other, 2, false);
+    m.addFace(other, 2);
     expect_true(m.lineCount() == 2, "two-corner faces are lines");
     expect_true(m.triangleCount() == 1, "two-corner face is not a triangle");
     expect_true(m.ngonCount() == 0, "two-corner face is not an n-gon");
     expect_true(m.primCount() == 3, "two-corner face is a prim");
     expect_true(m.lineVertex(0, 0) == p0 && m.lineVertex(0, 1) == p1, "first two-corner face");
-    expect_true(m.lineVertex(1, 0) == p1 && m.lineVertex(1, 1) == p2, "separate false still a line");
+    expect_true(m.lineVertex(1, 0) == p1 && m.lineVertex(1, 1) == p2, "second two-corner face");
     expect_true(m.primVertex(1, 1) == p1, "two-corner face follows the triangle");
     m.clear();
   }
@@ -450,7 +548,7 @@ ntmeshTest()
     int p2 = m.addPoint(nvec3<float>(0, 1, 0));
     int tri[] = {p0, p1, p2};
     m.addFace(tri, 3);
-    ntm::StringAttribute* mat = m.addPointString("mat");
+    nm::StringAttribute* mat = m.addPointString("mat");
     m.setString(*mat, 0, "oak");
     m.setString(*mat, 1, "oak");
     m.setString(*mat, 2, "pine");
@@ -484,8 +582,8 @@ ntmeshTest()
     expect_true(std::strcmp(m.getString(*m.findMeshString("tag"), 0), "from-src") == 0, "detail string copied");
     expect_true(m.pool.size() == 7, "pool gained window and from-src");
 
-    ntmesh<float> topo;
-    ntm::copyTopo(topo, m);
+    nmesh<float> topo;
+    nm::copyTopo(topo, m);
     expect_true(topo.pointCount() == 4, "topo dump point count");
     expect_true(topo.primCount() == 2, "topo dump prim count");
     expect_true(topo.primVertex(0, 1) == p1, "topo dump corner");
@@ -493,7 +591,7 @@ ntmeshTest()
 
     AMesh numeric;
     numeric.addPointAttrib("N", Type::Normal, 3);
-    ntm::copyNumeric(numeric, m);
+    nm::copyNumeric(numeric, m);
     expect_true(numeric.pointCount() == 4, "numeric dump points");
     expect_true(numeric.primVertex(1, 0) == 3, "numeric dump rebased corner");
     expect_true(numeric.findPointAttrib("N")->floatAt(1)[0] == 1.f, "numeric dump keeps normal");
@@ -509,7 +607,7 @@ ntmeshTest()
     expect_true(std::strcmp(m.getString(*m.findMeshString("note"), 0), "keep") == 0, "trim keeps detail string");
 
     SMesh copied;
-    ntm::copyMesh(copied, m);
+    nm::copyMesh(copied, m);
     m.setString(*m.findPointString("mat"), 0, "ash");
     expect_true(std::strcmp(copied.getString(*copied.findPointString("mat"), 0), "oak") == 0,
                 "string copy is independent");
@@ -592,7 +690,7 @@ ntmeshTest()
                 "mesh point attribute moves");
     m.clear();
 
-    ntmesh<float> plain;
+    nmesh<float> plain;
     plain.addPoint(nvec3<float>(1, 0, 0));
     ntv::nmat4<float> shift;
     shift.identity();
@@ -617,7 +715,7 @@ ntmeshTest()
   {
     const char* objPath = "test/_tmp_io.obj";
     const char* geoPath = "test/_tmp_io.geo";
-    ntmesh<float> plain;
+    nmesh<float> plain;
     int p0 = plain.addPoint(nvec3<float>(0, 0, 0));
     int p1 = plain.addPoint(nvec3<float>(1, 0, 0));
     int p2 = plain.addPoint(nvec3<float>(0, 1, 0));
@@ -626,7 +724,7 @@ ntmeshTest()
     plain.addFace(tri, 3);
     plain.addLine(seg, 2);
     expect_true(writeFile(plain, objPath) == 1, "write obj");
-    ntmesh<float> back;
+    nmesh<float> back;
     expect_true(readFile(back, objPath) == 1, "read obj");
     expect_true(back.pointCount() == 3 && back.triangleCount() == 1 && back.lineCount() == 1, "obj topology");
     expect_true(back.triangleVertex(0, 1) == 1 && back.lineVertex(0, 1) == 2, "obj corners");
@@ -709,7 +807,7 @@ ntmeshTest()
     expect_true(Cdb && Cdb->kind == Type::Color && Cdb->floatAt(2)[0] == 0.2f && Cdb->floatAt(2)[2] == 0.6f,
                 "geo prim color");
     expect_true(detailb && detailb->intAt(0)[0] == 9, "geo mesh int");
-    ntmesh<float> topoOnly;
+    nmesh<float> topoOnly;
     expect_true(readFile(topoOnly, geoPath) == 1, "plain mesh reads geo");
     expect_true(topoOnly.pointCount() == 14 && topoOnly.triangleCount() == 1 && topoOnly.lineCount() == 1,
                 "plain geo topology");
@@ -749,18 +847,6 @@ ntmeshTest()
     expect_true(vid && vid->intAt(0)[0] == 7 && vid->intAt(3)[0] == 9, "vertex attrib follows the move");
     remapped.clear();
 
-    AMesh asNgons;
-    expect_true(readFile(asNgons, geoPath, false) == 1, "read geo into n-gons");
-    expect_true(asNgons.triangleCount() == 0 && asNgons.quadCount() == 0 && asNgons.ngonCount() == 2,
-                "closed faces share the n-gon list");
-    expect_true(asNgons.ngonVertex(0, 0) == 3 && asNgons.ngonVertex(0, 3) == 6, "first polygon stays a quad");
-    expect_true(asNgons.ngonVertex(1, 0) == 0 && asNgons.ngonVertex(1, 2) == 2, "second polygon stays a triangle");
-    const Attribute* pieceN = asNgons.findFaceAttrib("piece");
-    const Attribute* vidN = asNgons.findVertexAttrib("id");
-    expect_true(pieceN && pieceN->intAt(0)[0] == 100 && pieceN->intAt(1)[0] == 200, "prim attrib stays in file order");
-    expect_true(vidN && vidN->intAt(0)[0] == 9 && vidN->intAt(4)[0] == 7, "vertex attrib stays in file order");
-    asNgons.clear();
-
     fp = std::fopen(geoPath, "wb");
     if (fp) {
       std::fputs(
@@ -770,7 +856,7 @@ ntmeshTest()
           fp);
       std::fclose(fp);
     }
-    ntmesh<float> poly;
+    nmesh<float> poly;
     expect_true(readFile(poly, geoPath) == 1 && poly.triangleCount() == 1 && poly.triangleVertex(0, 2) == 2,
                 "poly vertex list");
     poly.clear();
@@ -786,7 +872,7 @@ ntmeshTest()
           fp);
       std::fclose(fp);
     }
-    ntmesh<float> curve;
+    nmesh<float> curve;
     expect_true(readFile(curve, geoPath) == 1, "read polygon curve");
     expect_true(curve.triangleCount() == 1 && curve.ngonCount() == 0 && curve.lineCount() == 1, "curve is a line");
     expect_true(curve.lineVertexCount(0) == 3 && curve.lineVertex(0, 0) == 3 && curve.lineVertex(0, 2) == 5,
@@ -807,7 +893,7 @@ ntmeshTest()
     named.clear();
     namedBack.clear();
 
-    ntmesh<float> missing;
+    nmesh<float> missing;
     missing.addPoint(nvec3<float>(1, 0, 0));
     expect_true(readFile(missing, "test/_tmp_missing.geo") == 0, "missing file");
     expect_true(missing.pointCount() == 0, "failed read clears");
@@ -840,7 +926,7 @@ ntmeshTest()
     expect_true(loose == 13, "bunny loose points");
     expect_true(bunny.isClosed() == 0, "bunny is not closed");
 
-    ntmesh<float> mixed;
+    nmesh<float> mixed;
     expect_true(readFile(mixed, "samplegeo/mixed_manifold_bunny.geo") == 1, "read mixed bunny");
     expect_true(mixed.pointCount() == 1176, "mixed bunny points");
     expect_true(mixed.triangleCount() == 189 && mixed.quadCount() == 1072 && mixed.ngonCount() == 5,
@@ -849,7 +935,7 @@ ntmeshTest()
     expect_true(mixed.totalVolume() > 0.f, "mixed bunny volume is positive");
     mixed.clear();
 
-    ntm::TetMesh<float> bunnyTets;
+    nm::TetMesh<float> bunnyTets;
     bunnyTets.build(bunny.points.data, bunny.pointCount());
     expect_true(bunnyTets.pointCount == 2552 && bunnyTets.count > 0, "bunny tets");
     if (bunnyTets.count > 0 && bunnyTets.pointCount == 2552) {
@@ -867,7 +953,7 @@ ntmeshTest()
       bool orientOk = true, linkOk = true;
       double vol = 0.0;
       for (int ti = 0; ti < bunnyTets.count; ++ti) {
-        const ntm::Tet& tet = bunnyTets.tets[ti];
+        const nm::Tet& tet = bunnyTets.tets[ti];
         for (int k = 0; k < 4; ++k) {
           if (tet.v[k] >= 0 && tet.v[k] < nsite) used[tet.v[k]] = 1;
           int nb = tet.n[k];
@@ -880,7 +966,7 @@ ntmeshTest()
             if (bunnyTets.tets[nb].n[s] == ti) ++back;
           if (back != 1) linkOk = false;
         }
-        if (ntm::detail::orient3d(xyz, tet.v[0], tet.v[1], tet.v[2], tet.v[3]) <= 0) orientOk = false;
+        if (nm::detail::orient3d(xyz, tet.v[0], tet.v[1], tet.v[2], tet.v[3]) <= 0) orientOk = false;
         nvec3<double> a(xyz[3 * tet.v[0]], xyz[3 * tet.v[0] + 1], xyz[3 * tet.v[0] + 2]);
         nvec3<double> b(xyz[3 * tet.v[1]], xyz[3 * tet.v[1] + 1], xyz[3 * tet.v[1] + 2]);
         nvec3<double> c(xyz[3 * tet.v[2]], xyz[3 * tet.v[2] + 1], xyz[3 * tet.v[2] + 2]);
@@ -902,7 +988,7 @@ ntmeshTest()
   }
 
   {
-    auto areaXY = [](const ntmesh<float>& mesh) {
+    auto areaXY = [](const nmesh<float>& mesh) {
       float a = 0.f;
       for (int f = 0; f < mesh.triangleCount(); ++f) {
         nvec3<float> p0 = mesh.points[mesh.triangleVertex(f, 0)];
@@ -912,7 +998,7 @@ ntmeshTest()
       }
       return 0.5f * a;
     };
-    auto hasEdge = [](const ntmesh<float>& mesh, int a, int b) {
+    auto hasEdge = [](const nmesh<float>& mesh, int a, int b) {
       for (int f = 0; f < mesh.triangleCount(); ++f) {
         for (int k = 0; k < 3; ++k) {
           if (mesh.triangleVertex(f, k) == a && mesh.triangleVertex(f, (k + 1) % 3) == b) return true;
@@ -921,7 +1007,7 @@ ntmeshTest()
       return false;
     };
 
-    ntmesh<float> quad;
+    nmesh<float> quad;
     int q0 = quad.addPoint(nvec3<float>(0, 0, 0));
     int q1 = quad.addPoint(nvec3<float>(1, 0, 0));
     int q2 = quad.addPoint(nvec3<float>(1, 1, 0));
@@ -935,7 +1021,7 @@ ntmeshTest()
                 "square boundary");
     quad.clear();
 
-    ntmesh<float> dent;
+    nmesh<float> dent;
     int d0 = dent.addPoint(nvec3<float>(0, 0, 0));
     int d1 = dent.addPoint(nvec3<float>(3, 0, 0));
     int d2 = dent.addPoint(nvec3<float>(1, 0.25f, 0));
@@ -1006,18 +1092,7 @@ ntmeshTest()
     }
     mixed.clear();
 
-    ntmesh<float> asNgon;
-    int n0 = asNgon.addPoint(nvec3<float>(0, 0, 0));
-    int n1 = asNgon.addPoint(nvec3<float>(1, 0, 0));
-    int n2 = asNgon.addPoint(nvec3<float>(0, 1, 0));
-    int packed[] = {n0, n1, n2};
-    asNgon.addFace(packed, 3, false);
-    expect_true(asNgon.triangulate(), "triangle stored as an ngon triangulates");
-    expect_true(asNgon.triangleCount() == 1 && asNgon.ngonCount() == 0 && asNgon.triangleVertex(0, 2) == n2,
-                "stored triangle ngon becomes a triangle");
-    asNgon.clear();
-
-    ntmesh<float> quadsStay;
+    nmesh<float> quadsStay;
     int s0 = quadsStay.addPoint(nvec3<float>(0, 0, 0));
     int s1 = quadsStay.addPoint(nvec3<float>(1, 0, 0));
     int s2 = quadsStay.addPoint(nvec3<float>(1, 1, 0));
@@ -1186,7 +1261,7 @@ ntmeshTest()
   }
 
   {
-    ntmesh<float> sheet;
+    nmesh<float> sheet;
     int s0 = sheet.addPoint(nvec3<float>(0, 0, 0));
     int s1 = sheet.addPoint(nvec3<float>(2, 1, 0));
     int s2 = sheet.addPoint(nvec3<float>(0, 2, 0));
@@ -1198,7 +1273,7 @@ ntmeshTest()
     expect_true(sheet.isClosed() == 0, "open sheet is not closed");
     sheet.clear();
 
-    ntmesh<float> cube;
+    nmesh<float> cube;
     nvec3<float> cpts[8] = {
         nvec3<float>(0, 0, 0), nvec3<float>(1, 0, 0), nvec3<float>(1, 1, 0), nvec3<float>(0, 1, 0),
         nvec3<float>(0, 0, 1), nvec3<float>(1, 0, 1), nvec3<float>(1, 1, 1), nvec3<float>(0, 1, 1)};
@@ -1221,7 +1296,7 @@ ntmeshTest()
     expect_true(cube.isClosed() == 1 && std::fabs(cube.totalVolume() - 1.f) < 1e-4f, "reversed cube has positive volume");
     cube.clear();
 
-    ntmesh<float> pair;
+    nmesh<float> pair;
     int a = pair.addPoint(nvec3<float>(0, 0, 0));
     int b = pair.addPoint(nvec3<float>(1, 0, 0));
     int c = pair.addPoint(nvec3<float>(0, 1, 0));
@@ -1236,16 +1311,16 @@ ntmeshTest()
   }
 
   {
-    ntmesh<float> tri;
+    nmesh<float> tri;
     int t0 = tri.addPoint(nvec3<float>(0, 0, 0));
     int t1 = tri.addPoint(nvec3<float>(1, 0, 0));
     int t2 = tri.addPoint(nvec3<float>(0, 1, 0));
     int corners[] = {t0, t1, t2};
     tri.addFace(corners, 3);
     int two[] = {t0, t1};
-    expect_vec(tri.newell(corners, 3), nvec3<float>(0, 0, -1), 1e-5f, "triangle newell length is twice the area");
+    expect_vec(tri.areaNormal(corners, 3), nvec3<float>(0, 0, -1), 1e-5f, "triangle areaNormal length is twice the area");
     expect_vec(tri.faceNormal(0), nvec3<float>(0, 0, -1), 1e-5f, "triangle face normal");
-    expect_vec(tri.newell(two, 2), nvec3<float>(0, 0, 0), 0.f, "short span has no newell");
+    expect_vec(tri.areaNormal(two, 2), nvec3<float>(0, 0, 0), 0.f, "short span areaNormal is zero");
     tri.addLine(two, 2);
     expect_vec(tri.faceNormal(1), nvec3<float>(0, 0, 0), 0.f, "a line has no face normal");
     expect_vec(tri.faceNormal(-1), nvec3<float>(0, 0, 0), 0.f, "out of range face normal");
@@ -1264,7 +1339,7 @@ ntmeshTest()
     int small[] = {w0, w3, w4};
     weighted.addFace(big, 3);
     weighted.addFace(small, 3);
-    Attribute* pointN = ntm::computePointNormals(weighted);
+    Attribute* pointN = nm::computePointNormals(weighted);
     nvec3<float> lean(1.f, 0.f, -4.f);
     lean.normalize();
     expect_true(pointN && pointN->kind == Type::Normal && pointN->tupleSize == 3, "point N column");
@@ -1293,18 +1368,18 @@ ntmeshTest()
     }
     nvec3<float> corner(-1.f, -1.f, -1.f);
     corner.normalize();
-    Attribute* flat = ntm::computeVertexNormals(cube, 0.f);
+    Attribute* flat = nm::computeVertexNormals(cube, 0.f);
     expect_vec(nvec3<float>(flat->floatAt(0)[0], flat->floatAt(0)[1], flat->floatAt(0)[2]), nvec3<float>(0, 0, 1), 1e-5f,
                "cusp zero keeps the face normal");
-    Attribute* smooth = ntm::computeVertexNormals(cube, 3.14159265f);
+    Attribute* smooth = nm::computeVertexNormals(cube, 3.14159265f);
     expect_vec(nvec3<float>(smooth->floatAt(22)[0], smooth->floatAt(22)[1], smooth->floatAt(22)[2]), corner, 1e-5f,
                "cusp of pi gathers every face at the point");
-    Attribute* cubeN = ntm::computePointNormals(cube);
+    Attribute* cubeN = nm::computePointNormals(cube);
     expect_vec(nvec3<float>(cubeN->floatAt(6)[0], cubeN->floatAt(6)[1], cubeN->floatAt(6)[2]), corner, 1e-5f,
                "cube corner point normal");
     int edge[] = {cid[0], cid[6]};
     cube.addLine(edge, 2);
-    Attribute* faceN = ntm::computeFaceNormals(cube);
+    Attribute* faceN = nm::computeFaceNormals(cube);
     expect_true(faceN && faceN->count == 7, "face N covers the line too");
     expect_vec(nvec3<float>(faceN->floatAt(0)[0], faceN->floatAt(0)[1], faceN->floatAt(0)[2]), nvec3<float>(0, 0, 1), 1e-5f,
                "first cube face normal");
@@ -1316,8 +1391,8 @@ ntmeshTest()
   }
 
   {
-    using ntm::detail::inSphere;
-    using ntm::detail::orient3d;
+    using nm::detail::inSphere;
+    using nm::detail::orient3d;
     double unit[15] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, 0.2, 0.2};
     expect_true(orient3d(unit, 0, 1, 2, 3) == 1, "right-handed tet is positive");
     expect_true(orient3d(unit, 0, 1, 3, 2) == -1, "swapping two corners flips orient");
@@ -1344,7 +1419,7 @@ ntmeshTest()
     expect_true(orient3d(same, 0, 1, 2, 3) == -orient3d(same, 0, 1, 3, 2), "duplicate points still orient");
     expect_true(orient3d(same, 0, 1, 2, 3) == orient3d(same, 1, 0, 3, 2), "an even swap of duplicates keeps the sign");
 
-    auto checkMesh = [](const char* name, const nvec3<float>* pts, int n, ntm::TetMesh<float>& mesh) {
+    auto checkMesh = [](const char* name, const nvec3<float>* pts, int n, nm::TetMesh<float>& mesh) {
       expect_true(mesh.pointCount == n && mesh.count > 0, name);
       if (mesh.pointCount != n || mesh.count <= 0) return;
       float minx = pts[0][0], maxx = minx, miny = pts[0][1], maxy = miny, minz = pts[0][2], maxz = minz;
@@ -1373,7 +1448,7 @@ ntmeshTest()
       double vol = 0.0;
       bool orientOk = true, linkOk = true, indexOk = true, insideOk = true, sphereOk = true;
       for (int ti = 0; ti < mesh.count; ++ti) {
-        const ntm::Tet& tet = mesh.tets[ti];
+        const nm::Tet& tet = mesh.tets[ti];
         for (int k = 0; k < 4; ++k) {
           if (tet.v[k] < 0 || tet.v[k] >= nsite) indexOk = false;
           else used[tet.v[k]] = 1;
@@ -1407,7 +1482,7 @@ ntmeshTest()
             if (side > 0) ++pos;
           }
           if (pos == 4) insideOk = false;
-          if (ntm::detail::inSphereGeom(xyz, tet.v[0], tet.v[1], tet.v[2], tet.v[3], s) > 0) sphereOk = false;
+          if (nm::detail::inSphereGeom(xyz, tet.v[0], tet.v[1], tet.v[2], tet.v[3], s) > 0) sphereOk = false;
         }
       }
       bool allUsed = true;
@@ -1430,14 +1505,14 @@ ntmeshTest()
       delete[] used;
     };
 
-    ntm::TetMesh<float> tets;
+    nm::TetMesh<float> tets;
     expect_true(tets.count == 0, "a new tet mesh is empty");
     tets.build(nullptr, 0);
     expect_true(tets.count == 0 && tets.pointCount == 0, "an empty build stays empty");
     nvec3<float> one(0.25f, -0.5f, 0.125f);
     tets.build(&one, 1);
     checkMesh("one point", &one, 1, tets);
-    ntm::TetMesh<float> share = tets;
+    nm::TetMesh<float> share = tets;
     expect_true(share.tets == tets.tets && share.count == tets.count, "a copy shares the tet array");
     tets.clear();
     expect_true(tets.tets == nullptr && tets.count == 0, "clear drops the tet array");
@@ -1475,7 +1550,7 @@ ntmeshTest()
 
   const int nfail = g_fails - fails_before;
   if (nfail == 0)
-    std::cout << "ntmesh: ok\n";
+    std::cout << "nmesh: ok\n";
   else
-    std::cout << "ntmesh: " << nfail << " failed\n";
+    std::cout << "nmesh: " << nfail << " failed\n";
 }

@@ -5,7 +5,7 @@ int g_fails = 0;
 
 int main()
 {
-  ntmeshTest();
+  nmeshTest();
 
   if (g_fails) {
     std::cerr << g_fails << " assertion(s) failed\n";

@@ -1,16 +1,16 @@
 # Numeric attributes
 
-Point, vertex, prim, and mesh columns of `int` or `T`. Header: [`src/ntmesh_attribs.h`](../src/ntmesh_attribs.h).
+Point, vertex, prim, and mesh columns of `int` or `T`. Header: [`src/nmesh_attribs.h`](../src/nmesh_attribs.h).
 
 ```cpp
-#include "ntmesh_attribs.h"
+#include "nmesh_attribs.h"
 
-ntm::ntmesh<float, ntm::WithAttribs<float>> mesh;
-ntm::Attribute<float>* N = mesh.addPointAttrib("N", ntm::Type::Normal, 3);
+nm::nmesh<float, nm::WithAttribs<float>> mesh;
+nm::Attribute<float>* N = mesh.addPointAttrib("N", nm::Type::Normal, 3);
 N->floatAt(0)[1] = 1.f;
 ```
 
-Includes [ntmesh](ntmesh.md). The mesh stays trivially copyable: upload the bytes, then rewrite every pointer in the copy to its device address. That is each `Buf::data`, each attribute's `data`, and each `AttributeSet::data`. String columns are a different header, [strings](ntmesh_strattr.md).
+Includes [nmesh](nmesh.md). The mesh stays trivially copyable: upload the bytes, then rewrite every pointer in the copy to its device address. That is each `Buf::data`, each attribute's `data`, and each `AttributeSet::data`. String columns are a different header, [strings](nmesh_strattr.md).
 
 ---
 
@@ -56,7 +56,7 @@ A failed `realloc` of the column array or of a column's values leaves the old bl
 
 ## `WithAttribs<T>`
 
-The attribute policy. Use `ntmesh<T, WithAttribs<T>>`. A `float` mesh carries `float` columns. A `double` mesh carries `double` columns.
+The attribute policy. Use `nmesh<T, WithAttribs<T>>`. A `float` mesh carries `float` columns. A `double` mesh carries `double` columns.
 
 | Member | Domain |
 |--------|--------|
@@ -71,15 +71,18 @@ The attribute policy. Use `ntmesh<T, WithAttribs<T>>`. A `float` mesh carries `f
 | `addPointAttrib(name, kind, tupleSize)` | Create a point column sized to the current point count |
 | `addVertexAttrib` / `addFaceAttrib` / `addMeshAttrib` | The other three domains. A mesh column has one element |
 | `findPointAttrib` / `findVertexAttrib` / `findFaceAttrib` / `findMeshAttrib` | The column, or null |
+| `copyPointAttrib(dst, src, name)` | One point column of the same `T`. Vertex, face, and mesh have the same call |
 
 Adding a name that already exists returns the existing column and leaves its kind and tuple size alone. The new `kind` argument is ignored in that case.
+
+`copyPointAttrib`, `copyVertexAttrib`, `copyFaceAttrib`, and `copyMeshAttrib` copy one numeric column. Both meshes use the same `T`. The domain counts must match, and the source column must cover that count. A missing name, a short column, or a destination column of a different kind or tuple size returns false and leaves the destination unchanged. A new column is added only after its buffer exists. An existing column of the same kind and tuple size is overwritten. Equal counts are the only check. The index lists are not compared. On success the domain counter matches the mesh. A mesh column is the one detail value.
 
 `addPoint`, `addFace`, `addLine`, `trim`, `merge`, `reverse`, `triangulate`, and `removeUnusedPoints` keep the columns aligned with the topology. On merge, a column missing from the destination is created. A column whose kind or tuple size disagrees is left alone. A mesh column that already exists on the destination keeps the destination value.
 
 ```cpp
-ntm::Attribute<float>* id = mesh.addFaceAttrib("id", ntm::Type::Int, 1);
+nm::Attribute<float>* id = mesh.addFaceAttrib("id", nm::Type::Int, 1);
 id->intAt(0)[0] = 7;
-ntm::Attribute<float>* Cd = mesh.addPointAttrib("Cd", ntm::Type::Color, 3);
+nm::Attribute<float>* Cd = mesh.addPointAttrib("Cd", nm::Type::Color, 3);
 Cd->floatAt(0)[0] = 1.f;
 ```
 
@@ -92,7 +95,7 @@ These write a column named `"N"` of kind `Normal` and tuple size 3. They return 
 | API | What is written |
 |-----|-----------------|
 | `computeFaceNormals(mesh)` | `faceNormal` of every prim, including lines, which are zero |
-| `computePointNormals(mesh)` | Area-weighted sum of the raw Newell vector of every closed face that uses the point. A repeated corner on one face is counted once |
+| `computePointNormals(mesh)` | Area-weighted sum of `areaNormal` for every closed face that uses the point. A repeated corner on one face is counted once |
 | `computeVertexNormals(mesh, cuspVal)` | Area-weighted vertex normal. `cuspVal` is radians |
 
 For a vertex on face `f`, every closed face that shares that point is added, except a face whose unit normal is farther than `cuspVal` from face `f`. The test is `dot < cos(cuspVal) - 1e-5`. Face `f` itself is always included. `cuspVal >= π` accepts every face. A zero face is stored as zero.
@@ -113,4 +116,28 @@ mesh.computeVertexNormals(0.5f);
 - `pointAttribs.data`, `vertexAttribs.data`, `primAttribs.data`, `meshAttribs.data`
 - each `Attribute<T>::data` inside those sets
 
-Do not upload an `ntmesh<T, WithStrAttribs<T>>`.
+Do not upload an `nmesh<T, WithStrAttribs<T>>`.
+
+---
+
+## processing a lighter copy, then writing the points back
+
+`copyTopo` copies the points and the four prim lists onto `light` and leaves the columns on `heavy`. Transform `light`, then `copyPoints` writes the point buffer back.
+
+```cpp
+ntv::nmat4<float> m;
+m.rotate(ntv::nvec3<float>(0, 1, 0), 1.234f);
+nm::nmesh<float, nm::WithAttribs<float>> heavy;
+// ... add normals, colors, uv, per-vert matrix, and other heavy attribs
+nm::nmesh<float, nm::WithAttribs<float>> light;
+nm::copyTopo(light, heavy);
+
+light.transform(m);
+// do other processing
+
+nm::copyPoints(heavy, light);
+```
+
+`copyPoints` writes the point buffer and leaves the columns on `heavy`.
+
+

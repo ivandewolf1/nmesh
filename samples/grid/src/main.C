@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
-#include "ntmesh_file.h"
+#include "nmesh_file.h"
 
 namespace {
 
@@ -17,13 +17,13 @@ struct Rng {
     }
 };
 
-bool columnsPresent(const ntm::ntmesh<float, ntm::WithAttribs<float>>& mesh) {
-    const ntm::Attribute<float>* N = mesh.findPointAttrib("N");
-    const ntm::Attribute<float>* uv = mesh.findVertexAttrib("uv");
-    const ntm::Attribute<float>* Cd = mesh.findFaceAttrib("Cd");
-    if (!N || N->kind != ntm::Type::Normal || N->tupleSize < 3) return false;
+bool columnsPresent(const nm::nmesh<float, nm::WithAttribs<float>>& mesh) {
+    const nm::Attribute<float>* N = mesh.findPointAttrib("N");
+    const nm::Attribute<float>* uv = mesh.findVertexAttrib("uv");
+    const nm::Attribute<float>* Cd = mesh.findFaceAttrib("Cd");
+    if (!N || N->kind != nm::Type::Normal || N->tupleSize < 3) return false;
     if (!uv || uv->isInt() || uv->tupleSize < 2) return false;
-    if (!Cd || Cd->kind != ntm::Type::Color || Cd->tupleSize < 3) return false;
+    if (!Cd || Cd->kind != nm::Type::Color || Cd->tupleSize < 3) return false;
     return true;
 }
 
@@ -60,14 +60,14 @@ int writeGrid(const Mesh& src, const char* path) {
             m.translate(ntv::nvec3<float>((i - 1.5f) * pitch + jx, 0.f, (k - 1.5f) * pitch + jz));
 
             Mesh copy;
-            ntm::copyMesh(copy, src);
+            nm::copyMesh(copy, src);
             copy.transform(m);
             out.merge(copy);
             copy.clear();
         }
     }
 
-    int ok = ntm::writeFile(out, path);
+    int ok = nm::writeFile(out, path);
     std::printf("%s points %d prims %d -> %s\n", ok ? "wrote" : "failed", out.pointCount(), out.primCount(), path);
     out.clear();
     return ok;
@@ -76,13 +76,13 @@ int writeGrid(const Mesh& src, const char* path) {
 } // namespace
 
 int main() {
-    ntm::ntmesh<float> plain;
-    if (!ntm::readFile(plain, BUNNY_GEO)) {
+    nm::nmesh<float> plain;
+    if (!nm::readFile(plain, BUNNY_GEO)) {
         std::fprintf(stderr, "could not read %s\n", BUNNY_GEO);
         return 1;
     }
-    ntm::ntmesh<float, ntm::WithAttribs<float>> attrib;
-    if (!ntm::readFile(attrib, BUNNY_GEO)) {
+    nm::nmesh<float, nm::WithAttribs<float>> attrib;
+    if (!nm::readFile(attrib, BUNNY_GEO)) {
         std::fprintf(stderr, "could not read %s\n", BUNNY_GEO);
         plain.clear();
         return 1;

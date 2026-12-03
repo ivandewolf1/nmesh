@@ -1,7 +1,7 @@
 #pragma once
 
 #include <iostream>
-#include "ntmesh.h"
+#include "nmesh.h"
 
 extern int g_fails;
 
@@ -17,4 +17,4 @@ inline void expect_vec(const ntv::nvec3<T>& got, const ntv::nvec3<T>& exp, T eps
   expect_true(got.almostEqual(exp, eps), what);
 }
 
-void ntmeshTest();
+void nmeshTest();

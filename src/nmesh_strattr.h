@@ -1,15 +1,15 @@
-// Host-only string attributes for ntmesh.
+// Host-only string attributes for nmesh.
 // Each value is an index into a pool of std::string, so repeated strings are stored once.
-// ntmesh<T, WithStrAttribs<T>> is not trivially copyable and is not uploaded.
+// nmesh<T, WithStrAttribs<T>> is not trivially copyable and is not uploaded.
 // copyTopo dumps points and topology. copyNumeric dumps those plus the numeric columns.
 
 
 #pragma once
-#include "ntmesh_attribs.h"
+#include "nmesh_attribs.h"
 #include <string>
 #include <vector>
 
-namespace ntm {
+namespace nm {
 
 // One string column. indices are pool ids. 0 is the empty string.
 struct StringAttribute {
@@ -138,7 +138,7 @@ inline void printStringSet(const char* domain, const StringSet& s) {
         std::printf("  %s %s string count %d\n", domain, s.data[i].name, s.data[i].indices.count);
 }
 
-// Numeric attributes plus a string pool. Use ntmesh<T, WithStrAttribs<T>>.
+// Numeric attributes plus a string pool. Use nmesh<T, WithStrAttribs<T>>.
 template <typename T>
 struct WithStrAttribs : WithAttribs<T> {
     StringSet                pointStrings;
@@ -285,8 +285,8 @@ struct WithStrAttribs : WithAttribs<T> {
 // Copy topology and numeric columns from a string mesh. The string pool stays behind.
 // Numeric columns convert when the scalars differ. Int columns are copied as int.
 template <typename Dst, typename Src>
-void copyNumeric(ntmesh<Dst, WithAttribs<Dst>>& dst, const ntmesh<Src, WithStrAttribs<Src>>& src) {
-    ntmesh<Dst, WithAttribs<Dst>> out;
+void copyNumeric(nmesh<Dst, WithAttribs<Dst>>& dst, const nmesh<Src, WithStrAttribs<Src>>& src) {
+    nmesh<Dst, WithAttribs<Dst>> out;
     bufFit(out.points, src.pointCount());
     for (int i = 0; i < src.pointCount(); ++i) {
         const ntv::nvec3<Src>& p = src.points[i];
@@ -318,8 +318,8 @@ void copyNumeric(ntmesh<Dst, WithAttribs<Dst>>& dst, const ntmesh<Src, WithStrAt
 
 // Deep copy across scalars, including the string pool. Numeric columns convert from Src to Dst.
 template <typename Dst, typename Src, typename = std::enable_if_t<!std::is_same<Dst, Src>::value>>
-void copyMesh(ntmesh<Dst, WithStrAttribs<Dst>>& dst, const ntmesh<Src, WithStrAttribs<Src>>& src) {
-    ntmesh<Dst, WithStrAttribs<Dst>> out;
+void copyMesh(nmesh<Dst, WithStrAttribs<Dst>>& dst, const nmesh<Src, WithStrAttribs<Src>>& src) {
+    nmesh<Dst, WithStrAttribs<Dst>> out;
     bufFit(out.points, src.pointCount());
     for (int i = 0; i < src.pointCount(); ++i) {
         const ntv::nvec3<Src>& p = src.points[i];
@@ -350,4 +350,4 @@ void copyMesh(ntmesh<Dst, WithStrAttribs<Dst>>& dst, const ntmesh<Src, WithStrAt
     static_cast<WithStrAttribs<Dst>&>(out) = WithStrAttribs<Dst>{};
 }
 
-} // namespace ntm
+} // namespace nm

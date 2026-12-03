@@ -1,11 +1,14 @@
-# ntmesh
+# nmesh
 
-Polygonal mesh of points, triangles, quads, n-gons, and open polylines. Header: [`src/ntmesh.h`](../src/ntmesh.h).
+Polygonal mesh of points, triangles, quads, n-gons, and open polylines. Header: [`src/nmesh.h`](../src/nmesh.h).
+
+Triangles, quads, n-gons, and polylines are each stored in their own lists. Face number starts at the 0th triangle, and goes through the nth polyline, in that same sequence. In a mesh with 7 triangles, 6 quads, 5 n-gons, and 4 polylines, face number 17 is an n-gon, and 18 is a polyline. 2-vert prims are *ALWAYS* a polyline, 0-vert faces don't exist. 
+
 
 ```cpp
-#include "ntmesh.h"
+#include "nmesh.h"
 
-ntm::ntmesh<float> mesh;
+nm::nmesh<float> mesh;
 int a = mesh.addPoint(ntv::nvec3<float>(0, 0, 0));
 int b = mesh.addPoint(ntv::nvec3<float>(1, 0, 0));
 int c = mesh.addPoint(ntv::nvec3<float>(0, 1, 0));
@@ -14,9 +17,9 @@ mesh.addFace(tri, 3);
 mesh.clear();
 ```
 
-Needs `nvec3.h` and `nmat4.h` from ntv. No attribute or file code is pulled in. For columns see [attributes](ntmesh_attribs.md). For strings see [strings](ntmesh_strattr.md). Conventions are in the [overview](overview.md).
+Needs `nvec3.h` and `nmat4.h` from ntv. No attribute or file code is pulled in. For columns see [attributes](nmesh_attribs.md). For strings see [strings](nmesh_strattr.md). Conventions are in the [overview](overview.md).
 
-The second template argument defaults to `None`, an empty attribute policy. `ntmesh<T>` and `ntmesh<T, None>` are the same type.
+The second template argument defaults to `None`, an empty attribute policy. `nmesh<T>` and `nmesh<T, None>` are the same type.
 
 ---
 
@@ -81,16 +84,16 @@ Combined prim order is triangles, then quads, then n-gons, then lines. `primVert
 
 Appends `p` and returns its index. Point attributes grow with the point count.
 
-### `addFace(corners, n, separate = true)`
+### `addFace(corners, n)`
 
 Files one prim by corner count.
 
-| `n` | `separate == true` | `separate == false` |
-|-----|--------------------|---------------------|
-| 2 | line | line |
-| 3 | triangle | n-gon |
-| 4 | quad | n-gon |
-| any other | n-gon | n-gon |
+| `n` | list |
+|-----|------|
+| 2 | line |
+| 3 | triangle |
+| 4 | quad |
+| any other | n-gon |
 
 A negative `n` is treated as 0, which is an empty n-gon. Vertex and prim attributes are inserted at the new prim's place in the combined order.
 
@@ -162,8 +165,8 @@ Deletes points that no corner references, compacts the point buffer, and remaps 
 | `totalSurfaceArea()` | Sum of the fan areas |
 | `totalVolume()` | Signed volume of those fans. Positive when faces wind clockwise from the outside. Meaningful when `isClosed()` is true |
 | `isClosed()` | `1` when every directed edge of a triangle, quad, or n-gon appears exactly once, the two ends differ, and the opposite directed edge exists. Lines are ignored. An empty mesh, or a failed edge allocation, returns `0` |
-| `newell(corners, n)` | Raw front vector of a corner span. Length is twice the planar area. Fewer than three corners, or a missing point buffer, returns zero |
-| `faceNormal(f)` | `newell` of prim `f`, made unit length. A line, a degenerate face, and an out-of-range prim return zero |
+| `areaNormal(corners, n)` | Unnormalized front vector of a corner span, computed with Newell's algorithm. Length is twice the planar area. Fewer than three corners, or a missing point buffer, returns zero |
+| `faceNormal(f)` | `areaNormal` of prim `f`, made unit length. A line, a degenerate face, and an out-of-range prim return zero |
 
 ```cpp
 ntv::nvec3<float> n = mesh.faceNormal(0);
@@ -184,16 +187,20 @@ Deep copy. Point components convert from `Src` to `Dst`. `dst` is cleared first.
 
 ### `copyTopo(dst, src)`
 
-Points and the four prim lists only. The policies may differ. `dst` is cleared first, so any attributes it held are dropped.
+Points and the four prim lists only. The policies may differ. `dst` is cleared first, so any attributes it held are dropped. This gets you a mesh with NO attributes, just points and prims.
+
+### `copyPoints(dst, src)`
+
+Point values only, into the destination's existing buffer. Both meshes use the same `T`. The policies may differ. The point counts must match, or the call returns false and the buffer stays as it was. A nonzero count with a null buffer fails the same way. Columns, index lists, and `pointN` are left alone. Equal counts are the only check. The index lists are not compared. A `Type::Position` column is not this buffer. Copy that with `copyPointAttrib`. 
 
 ### `takeTopology(src)`
 
 Moves the point buffer and the six index buffers out of `src`, and leaves those fields empty on `src`. The attribute policy is not moved. The copy helpers use this so the temporary owns the new allocations until the destination takes them.
 
 ```cpp
-ntm::ntmesh<double> cpu;
-ntm::ntmesh<float>  gpu;
-ntm::copyMesh(gpu, cpu);
+nm::nmesh<double> cpu;
+nm::nmesh<float>  gpu;
+nm::copyMesh(gpu, cpu);
 
 ntv::nmat4<float> m;
 m.setTranslation(ntv::nvec3<float>(1, 0, 0));

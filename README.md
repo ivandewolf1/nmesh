@@ -1,13 +1,13 @@
-# ntmesh
+# nmesh
 nano templated polygonal mesh
 
-ntmesh is built using the [ntv](https://github.com/ivandewolf1/ntv) library (a CUDA-friendly header-only vector and matrix library).
+nmesh is built using the [ntv](https://github.com/ivandewolf1/ntv) library (a CUDA-friendly header-only vector and matrix library).
 
-Header-only polygonal mesh of points, triangles, quads, n-gons, and open polylines. Templated on the position type, so the same calls build an `ntmesh<float>` or an `ntmesh<double>`. The data structures are CUDA-friendly. Written for utility: little error checking, users are expected to feed it good data. This is intended to be terse, but reasonably feature-rich. Unlike the [ntv](https://github.com/ivandewolf1/ntv) library, it should be legible but terse.
+Header-only polygonal mesh of points, triangles, quads, n-gons, and open polylines. Templated on the position type, so the same calls build an `nmesh<float>` or an `nmesh<double>`. The data structures are CUDA-friendly. Written for utility: little error checking, users are expected to feed it good data. This is intended to be terse, but reasonably feature-rich. Unlike the [ntv](https://github.com/ivandewolf1/ntv) library, it should be legible but terse.
 
-The purpose of this is to make a polygonal mesh data structure that is useful for geometry processing algortihms. Triangles, quads, ngons, and polylines are kept in separate lists, but optionally ngons can store everything. 
+The purpose of this is to make a polygonal mesh data structure that is useful for geometry processing algortihms. Triangles, quads, n-gons, and polylines are kept in their own lists. 
 
-Topology is the whole of `ntmesh.h`. Numeric attributes, string attributes, and file IO are extra headers so a simple mesh never has to carry them if not needed.
+Topology is the whole of `nmesh.h`. Numeric attributes, string attributes, and file IO are extra headers so a simple mesh never has to carry them if not needed.
 
 ## Samples
 
@@ -22,29 +22,29 @@ Topology is the whole of `ntmesh.h`. Numeric attributes, string attributes, and 
 ## Documentation
 
 - [Overview](docs/overview.md) — layout, ownership, winding, and which header to include
-- [ntmesh](docs/ntmesh.md) · [attributes](docs/ntmesh_attribs.md) · [strings](docs/ntmesh_strattr.md) · [files](docs/ntmesh_file.md) · [tets](docs/ntmesh_bw_tets.md)
+- [nmesh](docs/nmesh.md) · [attributes](docs/nmesh_attribs.md) · [strings](docs/nmesh_strattr.md) · [files](docs/nmesh_file.md) · [tets](docs/nmesh_bw_tets.md)
 
 ## Related
 
 - [ntv](https://github.com/ivandewolf1/ntv) is the vector and matrix library this mesh includes.
-- [ntmesh_ray](https://github.com/ivandewolf1/ntmesh_ray) is the polygon ray BVH and the CUDA sample.
-- [ntmesh_nearest](https://github.com/ivandewolf1/ntmesh_nearest) is the point-cloud nearest query.
+- [nmesh_ray](https://github.com/ivandewolf1/nmesh_ray) is the polygon ray BVH and the CUDA sample.
+- [nmesh_nearest](https://github.com/ivandewolf1/nmesh_nearest) is the point-cloud nearest query.
 
 ## Headers
 
 | Include | Mesh type | What you get |
 |---------|-----------|----------------|
-| [`ntmesh.h`](docs/ntmesh.md) | `ntm::ntmesh<T>` | simple polygonal mesh topology |
-| [`ntmesh_attribs.h`](docs/ntmesh_attribs.md) | `ntm::ntmesh<T, ntm::WithAttribs<T>>` | point/prim/vert/mesh attributes of type T or int and varying dimension |
-| [`ntmesh_strattr.h`](docs/ntmesh_strattr.md) | `ntm::ntmesh<T, ntm::WithStrAttribs<T>>` | point/prim/vert/mesh string attribs, unavailable on GPU |
-| [`ntmesh_file.h`](docs/ntmesh_file.md) | any of the three | ASCII `.obj` and `.geo` read/write |
+| [`nmesh.h`](docs/nmesh.md) | `nm::nmesh<T>` | simple polygonal mesh topology |
+| [`nmesh_attribs.h`](docs/nmesh_attribs.md) | `nm::nmesh<T, nm::WithAttribs<T>>` | point/prim/vert/mesh attributes of type T or int and varying dimension |
+| [`nmesh_strattr.h`](docs/nmesh_strattr.md) | `nm::nmesh<T, nm::WithStrAttribs<T>>` | point/prim/vert/mesh string attribs, unavailable on GPU |
+| [`nmesh_file.h`](docs/nmesh_file.md) | any of the three | ASCII `.obj` and `.geo` read/write |
 
-`ntmesh.h` needs `nvec3.h` and `nmat4.h` from ntv on the include path. The attribute headers pull in the mesh header. A translation unit that only needs topology includes `ntmesh.h` and nothing else.
+`nmesh.h` needs `nvec3.h` and `nmat4.h` from ntv on the include path. The attribute headers pull in the mesh header. A translation unit that only needs topology includes `nmesh.h` and nothing else.
 
 ```cpp
-#include "ntmesh.h"
+#include "nmesh.h"
 
-ntm::ntmesh<float> mesh;
+nm::nmesh<float> mesh;
 int a = mesh.addPoint(ntv::nvec3<float>(0, 0, 0));
 int b = mesh.addPoint(ntv::nvec3<float>(1, 0, 0));
 int c = mesh.addPoint(ntv::nvec3<float>(0, 1, 0));
@@ -64,7 +64,7 @@ Each prim kind keeps its own index list:
 - An n-gon is a closed polygon. Face `f` uses `[ngonOffsets[f], ngonOffsets[f+1])`.
 - A line is an open polyline. Line `f` uses `[lineOffsets[f], lineOffsets[f+1])`.
 
-`addFace(corners, n)` files the prim by its corner count. Two corners go to the line list. With `separate` left on (the default), three corners go to the triangle list and four go to the quad list. Any other count goes to the n-gon list. Pass `separate = false` to store a triangle or a quad as an n-gon. A two-corner face is a line either way. `addLine` appends an open polyline of any length. `triangulate()` replaces every quad and n-gon with ear-clipped triangles and leaves lines alone. `triangulateNgons()` does that for n-gons only. Both return false, and leave the mesh unchanged, when scratch memory is unavailable. A face that falls back to a fan still counts as success. `reverse()` flips the corner order of every closed face and every line. `removeUnusedPoints()` deletes points that no corner references and remaps the index lists. `totalSurfaceArea()` and `totalVolume()` sum the face fans. `isClosed()` is true when every face edge has one opposite partner. `newell(corners, n)` is the raw Newell vector of a corner span, and `faceNormal(f)` is that vector made unit length. A line returns zero. Vertex and prim attributes are copied onto the new triangles.
+`addFace(corners, n)` files the prim by its corner count. Two corners go to the line list. Three corners go to the triangle list and four go to the quad list. Any other count goes to the n-gon list. `addLine` appends an open polyline of any length. `triangulate()` replaces every quad and n-gon with ear-clipped triangles and leaves lines alone. `triangulateNgons()` does that for n-gons only. Both return false, and leave the mesh unchanged, when scratch memory is unavailable. A face that falls back to a fan still counts as success. `reverse()` flips the corner order of every closed face and every line. `removeUnusedPoints()` deletes points that no corner references and remaps the index lists. `totalSurfaceArea()` and `totalVolume()` sum the face fans. `isClosed()` is true when every face edge has one opposite partner. `areaNormal(corners, n)` is the unnormalized front vector of a corner span, computed with Newell's algorithm, and `faceNormal(f)` is that vector made unit length. A line returns zero. Vertex and prim attributes are copied onto the new triangles.
 
 `primVertex` walks one combined prim order: triangles, then quads, then n-gons, then lines. Vertex and prim attributes, when present, follow that same order. `primCount` and `vertexCount` include every list.
 
@@ -82,22 +82,22 @@ mesh.primVertex(f, k);       // corner k of prim f, across all four lists
 Arrays live in `Buf<T>`: a pointer, a count, and a capacity. The mesh has no destructor, so call `clear()` when you are done with it. A plain copy shares those pointers. `copyMesh` allocates new buffers. It converts positions from the source scalar to the destination scalar, and when the policies are `WithAttribs` of those scalars it converts the numeric columns the same way. `Int` columns are copied as `int`.
 
 ```cpp
-ntm::ntmesh<double> cpu;
-ntm::ntmesh<float>  gpu;
-ntm::copyMesh(gpu, cpu);
+nm::nmesh<double> cpu;
+nm::nmesh<float>  gpu;
+nm::copyMesh(gpu, cpu);
 ```
 
 `print()` writes a short summary with `printf`.
 
 ## Attributes
 
-Include `ntmesh_attribs.h` and use `ntmesh<T, WithAttribs<T>>`. Columns can sit on points, vertices, prims, or the mesh. A mesh column is a single value. On merge, the destination keeps its value when both meshes have that name.
+Include `nmesh_attribs.h` and use `nmesh<T, WithAttribs<T>>`. Columns can sit on points, vertices, prims, or the mesh. A mesh column is a single value. On merge, the destination keeps its value when both meshes have that name.
 
 ```cpp
-#include "ntmesh_attribs.h"
+#include "nmesh_attribs.h"
 
-ntm::ntmesh<float, ntm::WithAttribs<float>> mesh;
-ntm::Attribute<float>* N = mesh.addPointAttrib("N", ntm::Type::Normal, 3);
+nm::nmesh<float, nm::WithAttribs<float>> mesh;
+nm::Attribute<float>* N = mesh.addPointAttrib("N", nm::Type::Normal, 3);
 N->floatAt(0)[1] = 1.f;
 ```
 
@@ -117,34 +117,36 @@ N->floatAt(0)[1] = 1.f;
 
 ## Strings, host only
 
-Include `ntmesh_strattr.h` and use `ntmesh<T, WithStrAttribs<T>>`. That type has the numeric columns plus string columns on points, vertices, prims, and the mesh. Each value is an index into one `std::vector<std::string>` pool, so a repeated string is stored once. Index 0 is the empty string.
+Include `nmesh_strattr.h` and use `nmesh<T, WithStrAttribs<T>>`. That type has the numeric columns plus string columns on points, vertices, prims, and the mesh. Each value is an index into one `std::vector<std::string>` pool, so a repeated string is stored once. Index 0 is the empty string.
 
 ```cpp
-ntm::ntmesh<float, ntm::WithStrAttribs<float>> mesh;
+nm::nmesh<float, nm::WithStrAttribs<float>> mesh;
 mesh.addPoint(ntv::nvec3<float>(0, 0, 0));
 mesh.setString(*mesh.addPointString("mat"), 0, "oak");
 ```
 
 This mesh is for the host. It is not trivially copyable, and it is not the object you upload. Dump a device mesh out of it:
 
-- `copyTopo` copies points and the four prim lists into an `ntmesh<T>` or an `ntmesh<T, WithAttribs<T>>`.
-- `copyNumeric` copies those plus the numeric columns into an `ntmesh<T, WithAttribs<T>>`, and leaves the string pool behind. The numeric columns convert when the scalars differ.
+- `copyTopo` copies points and the four prim lists into an `nmesh<T>` or an `nmesh<T, WithAttribs<T>>`.
+- `copyPoints` copies point values into the destination's existing buffer. The counts must match, or the destination is left unchanged.
+- `copyNumeric` copies those plus the numeric columns into an `nmesh<T, WithAttribs<T>>`, and leaves the string pool behind. The numeric columns convert when the scalars differ.
+- `copyPointAttrib`, `copyVertexAttrib`, `copyFaceAttrib`, and `copyMeshAttrib` copy one numeric column of the same `T`. The domain counts must match, or the destination is left unchanged.
 
 Both allocate new buffers. Freeing the string mesh does not free the dump.
 
 ## Files
 
-`ntmesh_file.h` reads and writes ASCII Wavefront `.obj` and ASCII [Houdini](https://www.sidefx.com/products/houdini/) `.geo`. `readFile` and `writeFile` pick the format from the suffix. This header is host-only. A device file does not include it.
+`nmesh_file.h` reads and writes ASCII Wavefront `.obj` and ASCII [Houdini](https://www.sidefx.com/products/houdini/) `.geo`. `readFile` and `writeFile` pick the format from the suffix. This header is host-only. A device file does not include it.
 
 Houdini is a registered trademark of Side Effects Software Inc.
 
-`.obj` stores points, faces, and `l` lines. On an attributed mesh, a point or vertex `N` is written as `vn`, and `uv` as `vt`. `.geo` is the text JSON geometry document: polygon runs, the point buffer as `P`, and numeric columns on every domain. String columns are written only for `WithStrAttribs<T>`. Numeric columns are `fpreal64` when `T` is `double` and `fpreal32` otherwise, the same rule as `P`. A plain `ntmesh<T>` still reads the points and the faces from either format. An open polyline is written as a `PolygonCurve_run`, and read back as a line. `readFile(mesh, path, separate)` uses the same filing rule as `addFace`. The default keeps 3-corner faces as triangles and 4-corner faces as quads. Pass `false` to put every closed face on the n-gon list, in file order.
+`.obj` stores points, faces, and `l` lines. On an attributed mesh, a point or vertex `N` is written as `vn`, and `uv` as `vt`. `.geo` is the text JSON geometry document: polygon runs, the point buffer as `P`, and numeric columns on every domain. String columns are written only for `WithStrAttribs<T>`. Numeric columns are `fpreal64` when `T` is `double` and `fpreal32` otherwise, the same rule as `P`. A plain `nmesh<T>` still reads the points and the faces from either format. An open polyline is written as a `PolygonCurve_run`, and read back as a line. `readFile(mesh, path)` uses the same filing rule as `addFace`. A 3-corner face becomes a triangle and a 4-corner face becomes a quad.
 
 ```cpp
-#include "ntmesh_file.h"
+#include "nmesh_file.h"
 
-ntm::readFile(mesh, "box.obj");
-ntm::writeFile(mesh, "box.geo");
+nm::readFile(mesh, "box.obj");
+nm::writeFile(mesh, "box.geo");
 ```
 
 ## CUDA
@@ -153,12 +155,12 @@ The topology mesh and the numeric-attribute mesh are trivially copyable. The byt
 
 ```cpp
 #define NTL_HD __host__ __device__
-#include "ntmesh.h"
+#include "nmesh.h"
 ```
 
 Left undefined, `NTL_HD` is empty and the headers stay host-only. Accessors are marked with it. Allocation, `merge`, `trim`, and `transform` stay on the host.
 
-After uploading, rewrite every pointer in the copy to its device address: the `Buf` data pointers, and, for `WithAttribs<T>`, each attribute's `data` pointer and the attribute-set pointer. Do not upload an `ntmesh<T, WithStrAttribs<T>>`.
+After uploading, rewrite every pointer in the copy to its device address: the `Buf` data pointers, and, for `WithAttribs<T>`, each attribute's `data` pointer and the attribute-set pointer. Do not upload an `nmesh<T, WithStrAttribs<T>>`.
 
 ## Tests
 
@@ -167,7 +169,7 @@ After uploading, rewrite every pointer in the copy to its device address: the `B
 ```
 cmake -S . -B build
 cmake --build build
-./build/ntmesh_tests
+./build/nmesh_tests
 ```
 
 ## Dev notes

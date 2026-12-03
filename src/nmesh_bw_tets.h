@@ -20,7 +20,7 @@
 #  define NTL_HD
 #endif
 
-namespace ntm {
+namespace nm {
 
 struct Tet {
     int v[4];
@@ -1083,4 +1083,4 @@ void TetMesh<T>::build(const ntv::nvec3<T>* pts, int n) {
     pointCount = n;
 }
 
-} // namespace ntm
+} // namespace nm

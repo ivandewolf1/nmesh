@@ -1,15 +1,15 @@
-// Numeric attributes for ntmesh.
+// Numeric attributes for nmesh.
 // Point, vertex, prim, and mesh columns of int or T.
 // The mesh stays trivially copyable: upload the bytes, then rewrite the pointers.
-// String attributes live in ntmesh_strattr.h and are host-only.
+// String attributes live in nmesh_strattr.h and are host-only.
 // This part of the library was largely AI generated. 
 
 
 #pragma once
-#include "ntmesh.h"
+#include "nmesh.h"
 #include <type_traits>
 
-namespace ntm {
+namespace nm {
 
 // The types of attributes that can be added to a mesh.
 enum class Type {
@@ -336,7 +336,7 @@ void transformSet(AttributeSet<T>& s, const ntv::nmat4<T>& m, const ntv::nmat3<T
     for (int i = 0; i < s.count; ++i) transformAttrib(s.data[i], m, nmat);
 }
 
-// Numeric attribute policy. Use ntmesh<T, WithAttribs<T>>.
+// Numeric attribute policy. Use nmesh<T, WithAttribs<T>>.
 // pointN, vertN, and primN follow the mesh so a new column can be sized
 // without the policy seeing the point and index buffers.
 template <typename T>
@@ -439,19 +439,19 @@ struct WithAttribs {
 namespace detail {
 
 template <typename T, typename Attr>
-ntv::nvec3<T> closedNewell(const ntmesh<T, Attr>& mesh, int f) {
+ntv::nvec3<T> closedNewell(const nmesh<T, Attr>& mesh, int f) {
     int nt = mesh.triangleCount();
-    if (f < nt) return mesh.newell(mesh.triangleIndices.data + f * 3, 3);
+    if (f < nt) return mesh.areaNormal(mesh.triangleIndices.data + f * 3, 3);
     f -= nt;
     int nq = mesh.quadCount();
-    if (f < nq) return mesh.newell(mesh.quadIndices.data + f * 4, 4);
+    if (f < nq) return mesh.areaNormal(mesh.quadIndices.data + f * 4, 4);
     f -= nq;
     if (f < 0 || f >= mesh.ngonCount()) return ntv::nvec3<T>(T(0), T(0), T(0));
-    return mesh.newell(mesh.ngonIndices.data + mesh.ngonOffsets[f], mesh.ngonVertexCount(f));
+    return mesh.areaNormal(mesh.ngonIndices.data + mesh.ngonOffsets[f], mesh.ngonVertexCount(f));
 }
 
 template <typename T, typename Attr>
-int closedVertIndex(const ntmesh<T, Attr>& mesh, int f, int k) {
+int closedVertIndex(const nmesh<T, Attr>& mesh, int f, int k) {
     int nt = mesh.triangleCount();
     if (f < nt) return f * 3 + k;
     int triV = mesh.triangleIndices.count;
@@ -462,7 +462,7 @@ int closedVertIndex(const ntmesh<T, Attr>& mesh, int f, int k) {
 }
 
 template <typename T, typename Attr>
-int faceUsesPoint(const ntmesh<T, Attr>& mesh, int f, int p) {
+int faceUsesPoint(const nmesh<T, Attr>& mesh, int f, int p) {
     int nv = mesh.primVertexCount(f);
     for (int k = 0; k < nv; ++k)
         if (mesh.primVertex(f, k) == p) return 1;
@@ -497,7 +497,7 @@ void storeNormal(Attribute<T>& col, int i, ntv::nvec3<T> n) {
 
 // Unit face normal for every prim. A line is zero. The column is named "N".
 template <typename T, typename Attr>
-Attribute<T>* computeFaceNormals(ntmesh<T, Attr>& mesh) {
+Attribute<T>* computeFaceNormals(nmesh<T, Attr>& mesh) {
     int nf = mesh.primCount();
     Attribute<T>* col = detail::normalColumn(mesh.primAttribs, "N", nf);
     if (!col) return nullptr;
@@ -507,7 +507,7 @@ Attribute<T>* computeFaceNormals(ntmesh<T, Attr>& mesh) {
 
 // Area-weighted point normal. Every face that uses the point is added. The column is named "N".
 template <typename T, typename Attr>
-Attribute<T>* computePointNormals(ntmesh<T, Attr>& mesh) {
+Attribute<T>* computePointNormals(nmesh<T, Attr>& mesh) {
     int np = mesh.pointCount();
     Attribute<T>* col = detail::normalColumn(mesh.pointAttribs, "N", np);
     if (!col) return nullptr;
@@ -536,7 +536,7 @@ Attribute<T>* computePointNormals(ntmesh<T, Attr>& mesh) {
 
 // Area-weighted vertex normal. A face that shares the point is skipped when its normal is farther than cuspVal radians.
 template <typename T, typename Attr>
-Attribute<T>* computeVertexNormals(ntmesh<T, Attr>& mesh, T cuspVal) {
+Attribute<T>* computeVertexNormals(nmesh<T, Attr>& mesh, T cuspVal) {
     int nv = mesh.vertexCount();
     Attribute<T>* col = detail::normalColumn(mesh.vertexAttribs, "N", nv);
     if (!col) return nullptr;
@@ -610,13 +610,74 @@ void setConvert(AttributeSet<Dst>& dst, const AttributeSet<Src>& src) {
     }
 }
 
+// Copy one numeric column. A new column is appended only after its buffer exists.
+template <typename T>
+bool copyColumn(AttributeSet<T>& dstSet, const Attribute<T>* src, int n, int& domainN) {
+    if (!src || src->tupleSize < 1 || src->count < n) return false;
+    if (n > 0 && !src->data) return false;
+    Attribute<T>* dst = dstSet.find(src->name);
+    if (dst) {
+        if (dst->kind != src->kind || dst->tupleSize != src->tupleSize || dst->count != n) return false;
+        if (n > 0 && !dst->data) return false;
+        if (n > 0 && dst->data != src->data)
+            std::memcpy(dst->data, src->data, (size_t)elemStride(*dst) * (size_t)n);
+        domainN = n;
+        return true;
+    }
+    Attribute<T> fresh;
+    std::memset(&fresh, 0, sizeof(fresh));
+    setName(fresh.name, src->name);
+    fresh.kind = src->kind;
+    fresh.tupleSize = src->tupleSize;
+    if (n > 0) {
+        attribResize(fresh, n);
+        if (fresh.count != n || !fresh.data) {
+            std::free(fresh.data);
+            return false;
+        }
+        std::memcpy(fresh.data, src->data, (size_t)elemStride(fresh) * (size_t)n);
+    }
+    if (dstSet.count == dstSet.capacity) setReserve(dstSet, dstSet.capacity ? dstSet.capacity * 2 : 4);
+    if (dstSet.count == dstSet.capacity || !dstSet.data) {
+        std::free(fresh.data);
+        return false;
+    }
+    dstSet.data[dstSet.count++] = fresh;
+    domainN = n;
+    return true;
+}
+
 } // namespace detail
+
+template <typename T>
+bool copyPointAttrib(nmesh<T, WithAttribs<T>>& dst, const nmesh<T, WithAttribs<T>>& src, const char* name) {
+    if (dst.pointCount() != src.pointCount()) return false;
+    return detail::copyColumn(dst.pointAttribs, src.findPointAttrib(name), dst.pointCount(), dst.pointN);
+}
+
+template <typename T>
+bool copyVertexAttrib(nmesh<T, WithAttribs<T>>& dst, const nmesh<T, WithAttribs<T>>& src, const char* name) {
+    if (dst.vertexCount() != src.vertexCount()) return false;
+    return detail::copyColumn(dst.vertexAttribs, src.findVertexAttrib(name), dst.vertexCount(), dst.vertN);
+}
+
+template <typename T>
+bool copyFaceAttrib(nmesh<T, WithAttribs<T>>& dst, const nmesh<T, WithAttribs<T>>& src, const char* name) {
+    if (dst.primCount() != src.primCount()) return false;
+    return detail::copyColumn(dst.primAttribs, src.findFaceAttrib(name), dst.primCount(), dst.primN);
+}
+
+template <typename T>
+bool copyMeshAttrib(nmesh<T, WithAttribs<T>>& dst, const nmesh<T, WithAttribs<T>>& src, const char* name) {
+    int unused = 0;
+    return detail::copyColumn(dst.meshAttribs, src.findMeshAttrib(name), 1, unused);
+}
 
 // Deep copy across scalars. Points and numeric columns convert from Src to Dst.
 // Int columns are copied as int. A same-scalar copy uses the other copyMesh.
 template <typename Dst, typename Src, typename = std::enable_if_t<!std::is_same<Dst, Src>::value>>
-void copyMesh(ntmesh<Dst, WithAttribs<Dst>>& dst, const ntmesh<Src, WithAttribs<Src>>& src) {
-    ntmesh<Dst, WithAttribs<Dst>> out;
+void copyMesh(nmesh<Dst, WithAttribs<Dst>>& dst, const nmesh<Src, WithAttribs<Src>>& src) {
+    nmesh<Dst, WithAttribs<Dst>> out;
     bufFit(out.points, src.pointCount());
     for (int i = 0; i < src.pointCount(); ++i) {
         const ntv::nvec3<Src>& p = src.points[i];
@@ -642,4 +703,4 @@ void copyMesh(ntmesh<Dst, WithAttribs<Dst>>& dst, const ntmesh<Src, WithAttribs<
     static_cast<WithAttribs<Dst>&>(out) = WithAttribs<Dst>{};
 }
 
-} // namespace ntm
+} // namespace nm

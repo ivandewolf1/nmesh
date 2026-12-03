@@ -1,17 +1,17 @@
 # Delaunay tets
 
-Bowyer–Watson tetrahedralization of a point array. Header: [`src/ntmesh_bw_tets.h`](../src/ntmesh_bw_tets.h).
+Bowyer–Watson tetrahedralization of a point array. Header: [`src/nmesh_bw_tets.h`](../src/nmesh_bw_tets.h).
 
 ```cpp
-#include "ntmesh_bw_tets.h"
+#include "nmesh_bw_tets.h"
 
-ntm::TetMesh<float> tets;
+nm::TetMesh<float> tets;
 tets.build(points, n);
 ntv::nvec3<float> p = tets.position(points, tets.tets[0].v[0]);
 tets.clear();
 ```
 
-Needs `nvec3.h`. It does not include `ntmesh.h` and it does not read a mesh. Pass the point array you already have. The build is host-only. `position` is marked `NTL_HD`.
+Needs `nvec3.h`. It does not include `nmesh.h` and it does not read a mesh. Pass the point array you already have. The build is host-only. `position` is marked `NTL_HD`.
 
 This fills a `TetMesh`. A later mesher can fill the same result. It is not a tetrahedralization of the interior of a polygon mesh.
 
@@ -49,7 +49,7 @@ A failed allocation calls `clear()` and returns an empty mesh. Call `clear()` wh
 
 ```cpp
 for (int i = 0; i < tets.count; ++i) {
-    const ntm::Tet& tet = tets.tets[i];
+    const nm::Tet& tet = tets.tets[i];
     for (int k = 0; k < 4; ++k) {
         int nb = tet.n[k];
         ntv::nvec3<float> q = tets.position(pts, tet.v[k]);
